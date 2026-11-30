@@ -1,4 +1,5 @@
 import { lazy as lazyComponent } from 'react'
+import { targetsFor } from '../lib/universal.js'
 
 // Every tool = metadata + a lazily-loaded run(files, opts, progress) → [{ name, blob }].
 // Heavy libraries are only downloaded when a tool actually runs.
@@ -6,6 +7,8 @@ const lazy = (load, fn) => async (...args) => (await load())[fn](...args)
 const image = () => import('../lib/image.js')
 const pdf = () => import('../lib/pdf.js')
 const office = () => import('../lib/office.js')
+const media = () => import('../lib/media.js')
+const uni = () => import('../lib/universal.js')
 const PageGrid = lazyComponent(() => import('../components/PageGrid.jsx'))
 const PdfEditor = lazyComponent(() => import('../components/PdfEditor.jsx'))
 
@@ -22,9 +25,31 @@ export const CATS = [
 
 const PDF = '.pdf,application/pdf'
 const RANGES_HELP = 'e.g. 1-3, 5, 8-'
+const VIDEO_ACCEPT = 'video/*,.mov,.mkv,.avi,.wmv,.flv,.3gp,.m4v,.mts,.m2ts,.ts,.vob,.ogv'
+const AUDIO_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,.wma,.amr,.aiff,.caf'
+const LEVELS = { key: 'level', label: 'Compression', type: 'select', choices: [['low', 'Light'], ['recommended', 'Recommended'], ['extreme', 'Extreme']], default: 'recommended' }
+const fixed = (key, value) => ({ key, default: value, when: () => false })
+const VIDEO_OUT = ['mp4', 'webm', 'mov', 'mkv', 'avi', 'gif', 'mp3', 'wav', 'm4a']
+const AUDIO_OUT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus']
+const ext0 = (files) => (files[0]?.name.split('.').pop() || 'file').toLowerCase()
 const IMG_ACCEPT = 'image/*,.heic,.heif,.avif,.webp,.bmp,.tif,.tiff,.ico,.svg'
 
 export const TOOLS = [
+  {
+    id: 'converter', name: 'Convert Anything', badge: 'ANY', color: '#111111', cat: 'convert',
+    desc: 'Drop any file — PDF, Office, image, video, audio, spreadsheet — and pick the format you need.',
+    multiple: true, to: (o) => o.format || 'file', action: 'Convert',
+    options: [{ key: 'format', label: 'Convert to', type: 'select', choices: (o, files) => targetsFor(files), default: '' }],
+    run: lazy(uni, 'convertAny'),
+  },
+  {
+    id: 'compress', name: 'File Compressor', badge: 'MIN', color: '#22a35a', cat: 'compress',
+    desc: 'Shrink any file of any size — videos, images, PDFs, Office docs, audio or anything else.',
+    multiple: true, to: (o, files) => ext0(files), showSaving: true, action: 'Compress',
+    options: [LEVELS],
+    note: 'Media is re-encoded smartly; other files are packed into a maximum-compression .zip.',
+    run: lazy(uni, 'compressAny'),
+  },
   {
     id: 'merge-pdf', name: 'Merge PDF', badge: 'MRG', color: '#e5322d', cat: 'pdf',
     desc: 'Combine PDFs in the order you want into one single document.',
@@ -254,10 +279,98 @@ export const TOOLS = [
     desc: 'Turn JPG, PNG, WEBP, GIF, BMP and more into the image format you need.',
     accept: IMG_ACCEPT, multiple: true,
     options: [
-      { key: 'format', label: 'Convert to', type: 'select', choices: ['jpg', 'png', 'webp', 'avif'], default: 'jpg' },
+      { key: 'format', label: 'Convert to', type: 'select', choices: ['jpg', 'png', 'webp', 'avif', 'bmp', 'ico'], default: 'jpg' },
       { key: 'quality', label: 'Quality', type: 'range', min: 40, max: 100, default: 92, unit: '%' },
     ],
     to: (o) => o.format,
+    run: lazy(image, 'convertImages'),
+  },
+  {
+    id: 'video-converter', name: 'Video Converter', badge: 'VID', color: '#ff3d2e', cat: 'media', cats: ['convert'],
+    desc: 'Convert MOV, MKV, AVI, WEBM, MP4 and more — or pull the audio out.',
+    accept: VIDEO_ACCEPT, multiple: true, to: (o) => o.format,
+    options: [
+      { key: 'format', label: 'Convert to', type: 'select', choices: VIDEO_OUT, default: 'mp4' },
+      { key: 'fast', label: 'Fast mode — skip re-encoding when the codec already fits', type: 'checkbox', default: true },
+    ],
+    run: lazy(media, 'convertMedia'),
+  },
+  {
+    id: 'mov-to-mp4', name: 'MOV to MP4', badge: 'MP4', color: '#ff7a1a', cat: 'media', cats: ['convert'],
+    desc: 'Turn iPhone and camera MOV videos into MP4 that plays everywhere.',
+    accept: VIDEO_ACCEPT, multiple: true, to: 'mp4', options: [fixed('format', 'mp4'), fixed('fast', true)],
+    run: lazy(media, 'convertMedia'),
+  },
+  {
+    id: 'video-to-mp3', name: 'Video to MP3', badge: 'MP3', color: '#9333ea', cat: 'media', cats: ['convert'],
+    desc: 'Extract the soundtrack from any video as an MP3.',
+    accept: VIDEO_ACCEPT, multiple: true, to: 'mp3', options: [fixed('format', 'mp3')],
+    run: lazy(media, 'convertMedia'),
+  },
+  {
+    id: 'video-to-gif', name: 'Video to GIF', badge: 'GIF', color: '#ec4899', cat: 'media', cats: ['image'],
+    desc: 'Make a smooth, optimized animated GIF from a video clip.',
+    accept: VIDEO_ACCEPT, to: 'gif', options: [fixed('format', 'gif')],
+    note: 'Tip: trim long videos first with Trim Video — GIFs get big fast.',
+    run: lazy(media, 'convertMedia'),
+  },
+  {
+    id: 'audio-converter', name: 'Audio Converter', badge: 'AUD', color: '#1d1d1f', cat: 'media', cats: ['convert'],
+    desc: 'Convert between MP3, WAV, M4A, AAC, OGG, FLAC, OPUS and more.',
+    accept: AUDIO_ACCEPT, multiple: true, to: (o) => o.format,
+    options: [{ key: 'format', label: 'Convert to', type: 'select', choices: AUDIO_OUT, default: 'mp3' }],
+    run: lazy(media, 'convertMedia'),
+  },
+  {
+    id: 'compress-video', name: 'Compress Video', badge: 'CMP', color: '#e11d48', cat: 'compress', cats: ['media'],
+    desc: 'Make videos much smaller for WhatsApp, email or uploads — any size in.',
+    accept: VIDEO_ACCEPT, multiple: true, to: 'mp4', showSaving: true, options: [LEVELS],
+    run: lazy(media, 'compressVideo'),
+  },
+  {
+    id: 'compress-audio', name: 'Compress Audio', badge: 'CMP', color: '#7c3aed', cat: 'compress', cats: ['media'],
+    desc: 'Reduce audio file size while keeping it clear.',
+    accept: AUDIO_ACCEPT, multiple: true, to: 'mp3', showSaving: true, options: [LEVELS],
+    run: lazy(media, 'compressAudio'),
+  },
+  {
+    id: 'trim-media', name: 'Trim Video & Audio', badge: 'CUT', color: '#0ea5e9', cat: 'media',
+    desc: 'Cut a clip out of a video or song instantly, without re-encoding.',
+    accept: VIDEO_ACCEPT + ',' + AUDIO_ACCEPT, to: (o, files) => ext0(files), action: 'Trim',
+    options: [
+      { key: 'start', label: 'Start (seconds or hh:mm:ss)', default: '0', placeholder: '00:00:05' },
+      { key: 'end', label: 'End (blank = until the end)', default: '', placeholder: '00:01:30' },
+    ],
+    run: lazy(media, 'trimMedia'),
+  },
+  {
+    id: 'mute-video', name: 'Mute Video', badge: 'MUT', color: '#64748b', cat: 'media',
+    desc: 'Remove the sound from a video in seconds.',
+    accept: VIDEO_ACCEPT, multiple: true, to: (o, files) => ext0(files),
+    run: lazy(media, 'muteVideo'),
+  },
+  {
+    id: 'compress-image', name: 'Compress Image', badge: 'CMP', color: '#16a34a', cat: 'compress', cats: ['image'],
+    desc: 'Shrink JPG, PNG, WEBP and HEIC images with minimal quality loss.',
+    accept: IMG_ACCEPT, multiple: true, to: (o, files) => ext0(files), showSaving: true, options: [LEVELS],
+    run: lazy(image, 'compressImages'),
+  },
+  {
+    id: 'resize-image', name: 'Resize Image', badge: 'RSZ', color: '#0891b2', cat: 'image',
+    desc: 'Resize images by pixels or percentage, keeping the aspect ratio.',
+    accept: IMG_ACCEPT, multiple: true, to: (o, files) => ext0(files),
+    options: [
+      { key: 'mode', label: 'Resize by', type: 'select', choices: [['pixels', 'Max pixels'], ['percent', 'Percentage']], default: 'pixels' },
+      { key: 'width', label: 'Max width (px)', type: 'number', default: 1920, when: (o) => o.mode === 'pixels' },
+      { key: 'height', label: 'Max height (px)', type: 'number', default: 1920, when: (o) => o.mode === 'pixels' },
+      { key: 'percent', label: 'Scale', type: 'range', min: 5, max: 200, default: 50, unit: '%', when: (o) => o.mode === 'percent' },
+    ],
+    run: lazy(image, 'resizeImages'),
+  },
+  {
+    id: 'heic-to-jpg', name: 'HEIC to JPG', badge: 'HEIC', color: '#f59e0b', cat: 'image', cats: ['convert'],
+    desc: 'Convert iPhone HEIC photos into JPGs that open on any device.',
+    accept: '.heic,.heif,image/heic,image/heif', multiple: true, to: 'jpg', options: [fixed('format', 'jpg'), fixed('quality', 92)],
     run: lazy(image, 'convertImages'),
   },
 ]

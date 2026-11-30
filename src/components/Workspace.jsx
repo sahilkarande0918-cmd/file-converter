@@ -71,7 +71,18 @@ export default function Workspace({ tool }) {
     return () => removeEventListener('paste', onPaste)
   })
 
-  const visibleOptions = (tool.options || []).filter((o) => !o.when || o.when(opts, files))
+  const visibleOptions = (tool.options || [])
+    .filter((o) => !o.when || o.when(opts, files))
+    .map((o) => (typeof o.choices === 'function' ? { ...o, choices: o.choices(opts, files) } : o))
+
+  // Dynamic choices (e.g. "Convert anything"): snap the value to a valid option when files change.
+  useEffect(() => {
+    for (const o of visibleOptions) {
+      if (!o.choices) continue
+      const vals = o.choices.map((c) => (Array.isArray(c) ? c[0] : c))
+      if (vals.length && !vals.includes(opts[o.key])) setOpts((s) => ({ ...s, [o.key]: vals[0] }))
+    }
+  })
   const minFiles = tool.min || 1
   const Editor = tool.editor
 
@@ -166,7 +177,7 @@ export default function Workspace({ tool }) {
               ))}
             </ul>
           )}
-          {visibleOptions.length > 0 && (
+          {visibleOptions.length > 0 && !visibleOptions.every((o) => o.choices?.length === 0) && (
             <div className="opts">
               {visibleOptions.map((o) => <Option key={o.key} o={o} value={opts[o.key]} set={(v) => setOpts((s) => ({ ...s, [o.key]: v }))} />)}
             </div>

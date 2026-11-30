@@ -24,8 +24,8 @@ export default function Nav() {
   const [open, setOpen] = useState(false)
   const links = [
     ['Get Started', toTools('all')],
-    ['Convert', toTools('convert')],
-    ['Compress', toTools('compress')],
+    ['Convert', () => go('/tool/converter')],
+    ['Compress', () => go('/tool/compress')],
     ['PDF Tools', toTools('pdf')],
     ['Video & Audio', toTools('media')],
     ['Images', toTools('image')],
