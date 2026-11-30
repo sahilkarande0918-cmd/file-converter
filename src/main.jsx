@@ -5,8 +5,5 @@ import App from './App.jsx'
 
 createRoot(document.getElementById('root')).render(<App />)
 
-// Service worker = Android "Share → File-Converter" support. Production only, so dev never caches.
-if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {})
-
-// Keep the browser's install prompt so the nav can offer "Install app".
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__installPrompt = e; dispatchEvent(new Event('fc:installable')) })
+// Website only: remove the service worker an earlier version registered.
+navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {})

@@ -24,8 +24,6 @@ server-side size cap. Works on iPhone, Android, iPad and every desktop browser.
 - **Make it fit** — every compressor can target a size (Gmail 25 MB, WhatsApp 16 MB, custom). Video/audio
   pick a bitrate from the duration and re-encode tighter if needed; images search scale × quality; PDFs keep
   text until only flattening can fit.
-- **Share → File-Converter** (Android/desktop Chrome, after installing the app): a minimal service worker
-  receives shared files and offers the tools that fit them. iOS Safari doesn't support Web Share Target.
 - **Send to Device** — QR code / 8-letter code; files stream device-to-device over encrypted WebRTC
   (PeerJS's free broker only introduces the devices).
 - **Remove Background** — ormbg (Apache-2.0) or MODNet via transformers.js, WebGPU with automatic CPU fallback.

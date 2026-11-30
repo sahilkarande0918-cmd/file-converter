@@ -23,9 +23,10 @@ if (lenis) {
   addEventListener('scroll', () => onScroll(scrollY), { passive: true })
 }
 
-export function scrollToTarget(target, immediate = false) {
-  if (lenis) return lenis.scrollTo(target, { offset: -16, immediate })
-  const top = typeof target === 'number' ? target : document.querySelector(target)?.getBoundingClientRect().top + scrollY - 16
+export function scrollToTarget(target, immediate = false, offset = -16) {
+  if (lenis) return lenis.scrollTo(target, { offset, immediate })
+  const el = typeof target === 'string' ? document.querySelector(target) : target
+  const top = typeof target === 'number' ? target : el?.getBoundingClientRect().top + scrollY + offset
   scrollTo({ top: top || 0, behavior: immediate || reduceMotion ? 'auto' : 'smooth' })
 }
 

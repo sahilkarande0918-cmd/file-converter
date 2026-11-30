@@ -6,7 +6,6 @@ import Nav from './components/Nav.jsx'
 import Home from './components/Home.jsx'
 import Workspace from './components/Workspace.jsx'
 import Badge from './components/Badge.jsx'
-import SharePage from './components/ToolPicker.jsx'
 import { SendPage, ReceivePage } from './components/Transfer.jsx'
 
 function ToolPage({ tool }) {
@@ -35,7 +34,7 @@ export default function App() {
   const id = path.match(/^\/tool\/([\w-]+)/)?.[1]
   const tool = id && toolById(id)
   const recvCode = path.match(/^\/r\/([\w-]+)/)?.[1]
-  const page = path === '/share' ? <SharePage /> : path === '/send' ? <SendPage /> : path === '/receive' || recvCode ? <ReceivePage key={recvCode || 'manual'} code={recvCode} /> : null
+  const page = path === '/send' ? <SendPage /> : path === '/receive' || recvCode ? <ReceivePage key={recvCode || 'manual'} code={recvCode} /> : null
 
   useEffect(() => {
     document.title = tool ? `${tool.name} — File-Converter` : page ? 'Send & receive — File-Converter' : 'File-Converter — Convert any file, free'

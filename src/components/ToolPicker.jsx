@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
 import { TOOLS } from '../tools/registry.js'
-import { accepts, readShared, setPending } from '../lib/handoff.js'
+import { accepts, setPending } from '../lib/handoff.js'
 import { go } from '../router.jsx'
 import { ext, fmtSize } from '../lib/util.js'
 import Badge from './Badge.jsx'
@@ -32,21 +31,5 @@ export function ToolPicker({ files, title }) {
         ))}
       </div>
     </div>
-  )
-}
-
-export default function SharePage() {
-  const [files, setFiles] = useState(null)
-  useEffect(() => { readShared().then(setFiles, () => setFiles([])) }, [])
-  return (
-    <>
-      <section className="tool-head">
-        <h1>Shared to File-Converter</h1>
-        <p>Pick what to do — everything happens on this device.</p>
-      </section>
-      {files === null ? <p className="hint center">Loading shared files…</p>
-        : files.length ? <ToolPicker files={files} title={`${files.length} file${files.length > 1 ? 's' : ''} received`} />
-        : <p className="hint center">Nothing was shared. On Android, install the app, then use Share → File-Converter from any app.</p>}
-    </>
   )
 }

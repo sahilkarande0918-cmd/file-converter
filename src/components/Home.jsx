@@ -64,6 +64,12 @@ function Tools() {
     addEventListener('fc:cat', f)
     return () => removeEventListener('fc:cat', f)
   }, [])
+  // If you've scrolled deep into the list, jump back to its top so the filtered results are visible.
+  const toGrid = () => {
+    const grid = document.querySelector('#tools .grid')
+    const bar = document.querySelector('#tools .tool-bar')
+    if (grid && bar && grid.getBoundingClientRect().top < bar.offsetHeight) scrollToTarget(grid, false, -(bar.offsetHeight + 10))
+  }
   const list = useMemo(() => {
     const s = q.trim().toLowerCase()
     return TOOLS.filter((t) => (s ? `${t.name} ${t.desc} ${t.id}`.toLowerCase().includes(s) : cat === 'all' || t.cat === cat || t.cats?.includes(cat)))
@@ -78,7 +84,7 @@ function Tools() {
       <div className="tool-bar">
         <div className="tabs" role="tablist">
           {CATS.map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={!q && cat === k} className={!q && cat === k ? 'on' : ''} onClick={() => { setCat(k); setQ('') }}>{label}</button>
+            <button key={k} role="tab" aria-selected={!q && cat === k} className={!q && cat === k ? 'on' : ''} onClick={() => { setCat(k); setQ(''); toGrid() }}>{label}</button>
           ))}
         </div>
         <input id="tool-search" className="search" type="search" placeholder="Search tools…" value={q} onChange={(e) => setQ(e.target.value)} />

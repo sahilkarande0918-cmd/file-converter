@@ -268,21 +268,43 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.04em; }
   .bubble.blue { left: 2%; }
   .bubble.green { right: 2%; }
   .hero-sub { margin-top: 18px; }
-  .tools, .why { padding: 36px 16px; }
-  .tool-bar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
-  .tabs { min-width: 0; }
-  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
-  .tabs button { flex: none; }
-  .search { min-width: 0; }
-  .grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .tool-card { padding: 14px; }
-  .tool-card h3 { font-size: 15px; }
-  .tool-card p { font-size: 12px; }
-  .why-grid { grid-template-columns: 1fr; }
-  .ws { padding: 18px 14px 30px; }
-  .drop { padding: 38px 16px; }
+  .tools, .why { padding: 28px 12px; }
+  .sec-head { margin-bottom: 16px; }
+  .sec-head h2 { font-size: 26px; }
+  .sec-head p { font-size: 13px; }
+  /* Category bar + search stay pinned while you scroll the tools. */
+  .tool-bar {
+    flex-direction: row; flex-wrap: nowrap; gap: 8px; position: sticky; top: 0; z-index: 25; margin: 0 -12px 14px; padding: 10px 12px;
+    background: rgba(242, 242, 240, 0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+  }
+  .tabs { min-width: 0; flex: 1; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: none; padding: 7px 12px; }
+  .search { min-width: 0; width: 38px; flex: none; padding: 9px 0 9px 34px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5' fill='none' stroke='%23111' stroke-width='2.2'/%3E%3Cpath d='m16 16 4 4' stroke='%23111' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") 11px 50% no-repeat; transition: width 0.3s var(--ease); }
+  .search:focus, .search:not(:placeholder-shown) { width: 150px; padding-right: 12px; }
+  /* Compact app-icon style grid: 3 per row, names only. */
+  .grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tool-card { padding: 12px 6px 10px; display: flex; flex-direction: column; align-items: center; text-align: center !important; border-radius: 14px; }
+  .tool-card .badge { width: 40px !important; height: 40px !important; font-size: 11px !important; border-radius: 11px; }
+  .tool-card h3 { font-size: 12px; margin: 8px 0 0; line-height: 1.2; letter-spacing: -0.01em; }
+  .tool-card p { display: none; }
+  /* "Why" becomes a swipeable row instead of four stacked cards. */
+  .why-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -12px; padding: 0 12px 6px; scrollbar-width: none; }
+  .why-grid::-webkit-scrollbar { display: none; }
+  .why-card { flex: 0 0 76%; scroll-snap-align: start; padding: 18px; }
+  .why-card h3 { margin-top: 12px; }
+  .ws { padding: 14px 12px 24px; }
+  .drop { padding: 30px 16px; }
+  .tool-head { padding: 12px 16px 0; }
+  .tool-head .badge { width: 44px !important; height: 44px !important; font-size: 13px !important; }
+  .tool-head h1 { margin-top: 10px; font-size: 30px; }
+  .tool-head p { font-size: 14px; margin-top: 6px; }
+  .tool-note { margin: -4px auto 14px; }
+  .related { padding-bottom: 22px; }
+  .opts { padding: 14px; gap: 14px; }
+  .row .btn-dark.lg.go { width: 100%; }
 }
-@media (max-width: 380px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 330px) { .grid { grid-template-columns: repeat(2, 1fr); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   [data-reveal] { opacity: 1; transform: none; }
@@ -335,7 +357,6 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.04em; }
 .res-name small .ok { color: #178a4c; font-weight: 600; }
 
 /* ---------- send / receive / share ---------- */
-.install { font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 999px; background: var(--ink); color: #fff; }
 .sheet { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; padding: 16px; background: rgba(228, 228, 226, 0.75); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: fade 0.25s both; }
 .sheet-card { position: relative; width: min(420px, 100%); background: var(--panel); border-radius: 26px; box-shadow: var(--shadow); padding: 28px 24px 22px; text-align: center; animation: rise 0.45s var(--ease) both; max-height: 92vh; overflow: auto; }
 .sheet-card h2 { font-size: 26px; font-weight: 600; }
