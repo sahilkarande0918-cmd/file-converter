@@ -6,6 +6,8 @@ import Nav from './components/Nav.jsx'
 import Home from './components/Home.jsx'
 import Workspace from './components/Workspace.jsx'
 import Badge from './components/Badge.jsx'
+import SharePage from './components/ToolPicker.jsx'
+import { SendPage, ReceivePage } from './components/Transfer.jsx'
 
 function ToolPage({ tool }) {
   const related = TOOLS.filter((t) => t.cat === tool.cat && t.id !== tool.id).slice(0, 4)
@@ -32,16 +34,18 @@ export default function App() {
   const path = usePath()
   const id = path.match(/^\/tool\/([\w-]+)/)?.[1]
   const tool = id && toolById(id)
+  const recvCode = path.match(/^\/r\/([\w-]+)/)?.[1]
+  const page = path === '/share' ? <SharePage /> : path === '/send' ? <SendPage /> : path === '/receive' || recvCode ? <ReceivePage key={recvCode || 'manual'} code={recvCode} /> : null
 
   useEffect(() => {
-    document.title = tool ? `${tool.name} — File-Converter` : 'File-Converter — Convert any file, free'
+    document.title = tool ? `${tool.name} — File-Converter` : page ? 'Send & receive — File-Converter' : 'File-Converter — Convert any file, free'
     scrollToTarget(0, true)
     requestAnimationFrame(observeReveals)
   }, [path])
 
   return (
     <div className="page">
-      {tool || id ? (
+      {page ? <div className="frame main"><Nav />{page}</div> : tool || id ? (
         <div className="frame main">
           <Nav />
           {tool ? <ToolPage tool={tool} /> : (

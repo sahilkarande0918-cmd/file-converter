@@ -1,4 +1,4 @@
-import { base, blobOf, ext } from './util.js'
+import { base, blobOf, ext, targetBytes, fitNote } from './util.js'
 
 // Every input family and the formats it can become.
 export const KINDS = {
@@ -136,19 +136,22 @@ async function zipFile(f, progress) {
   return new Blob(chunks, { type: 'application/zip' })
 }
 
-export async function compressAny(files, { level }, progress) {
+export async function compressAny(files, opts, progress) {
+  const { level } = opts
+  const target = targetBytes(opts)
   const out = []
   for (const [i, f] of files.entries()) {
     const p = (x, l) => progress((i + Math.min(1, x)) / files.length, l)
     const kind = kindOf(f)
     const e = ext(f.name)
     let res
-    if (kind === 'image' && ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'bmp', 'avif', 'jfif'].includes(e)) res = (await (await import('./image.js')).compressImages([f], { level }, p))[0]
-    else if (kind === 'video') res = (await (await import('./media.js')).compressVideo([f], { level }, p))[0]
-    else if (kind === 'audio') res = (await (await import('./media.js')).compressAudio([f], { level }, p))[0]
-    else if (kind === 'pdf') res = (await (await import('./pdf.js')).compress([f], { level }, p))[0]
-    else if (OFFICE.includes(e)) res = { name: `${base(f.name)}_compressed.${e}`, blob: await compressOffice(f, level, p) }
+    if (kind === 'image' && ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'bmp', 'avif', 'jfif'].includes(e)) res = (await (await import('./image.js')).compressImages([f], opts, p))[0]
+    else if (kind === 'video') res = (await (await import('./media.js')).compressVideo([f], opts, p))[0]
+    else if (kind === 'audio') res = (await (await import('./media.js')).compressAudio([f], opts, p))[0]
+    else if (kind === 'pdf') res = (await (await import('./pdf.js')).compress([f], opts, p))[0]
+    else if (OFFICE.includes(e)) res = { name: `${base(f.name)}_compressed.${e}`, blob: await compressOffice(f, target ? 'extreme' : level, p) }
     else res = { name: `${f.name}.zip`, blob: await zipFile(f, p) }
+    if (target && !res.note) res.note = fitNote(res.blob.size <= target, target)
     out.push(res)
   }
   return out

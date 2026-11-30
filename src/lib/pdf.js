@@ -1,5 +1,5 @@
 import { PDFDocument, PDFName, PDFRawStream, PDFArray, PDFDict, StandardFonts, degrees, rgb } from '@cantoo/pdf-lib'
-import { base, blobOf, parseRanges, rename } from './util.js'
+import { base, blobOf, parseRanges, rename, targetBytes, fitNote } from './util.js'
 import { loadImage, canvas, toBlob } from './image.js'
 import { openJs, renderPage } from './pdfjs.js'
 
@@ -256,20 +256,46 @@ async function recompressImage(doc, ref, obj, lvl, inflate) {
   doc.context.assign(ref, stream)
 }
 
-export async function compress(files, { level }, progress) {
+async function compressOne(f, level, progress) {
   const lvl = LEVELS[level]
   const { unzlibSync } = await import('fflate')
+  const doc = await open(f)
+  const objs = doc.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFRawStream && o.dict instanceof PDFDict)
+  for (const [i, [ref, obj]] of objs.entries()) {
+    if (i % 5 === 0) progress(i / objs.length, `Optimizing ${f.name} · ${Math.round((i / objs.length) * 100)}%`)
+    try { await recompressImage(doc, ref, obj, lvl, unzlibSync) } catch { /* leave image untouched */ }
+  }
+  doc.setProducer('File-Converter')
+  return blobOf(await doc.save({ useObjectStreams: true }), 'pdf')
+}
+
+export async function compress(files, opts, progress) {
+  const target = targetBytes(opts)
   const out = []
   for (const [fi, f] of files.entries()) {
-    const doc = await open(f)
-    const objs = doc.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFRawStream && o.dict instanceof PDFDict)
-    for (const [i, [ref, obj]] of objs.entries()) {
-      if (i % 5 === 0) progress((fi + i / objs.length) / files.length, `Optimizing ${f.name} · ${Math.round((i / objs.length) * 100)}%`)
-      try { await recompressImage(doc, ref, obj, lvl, unzlibSync) } catch { /* leave image untouched */ }
+    const name = `${base(f.name)}_compressed.pdf`
+    const p = (x, l) => progress((fi + x) / files.length, l)
+    if (target && f.size <= target) { out.push({ name: f.name, blob: f, note: 'Already under the target size' }); continue }
+    if (!target) {
+      const blob = await compressOne(f, opts.level || 'recommended', p)
+      out.push({ name, blob: blob.size < f.size ? blob : f })
+      continue
     }
-    doc.setProducer('File-Converter')
-    const res = await save(doc, `${base(f.name)}_compressed.pdf`)
-    out.push(res.blob.size < f.size ? res : { name: `${base(f.name)}_compressed.pdf`, blob: f })
+    // Keep text selectable as long as possible; flatten pages to images only as a last resort.
+    let best = f, note = 'Smallest possible — still above the target'
+    const steps = [['low'], ['recommended'], ['extreme'], [1.4, 0.6], [1.1, 0.5], [0.85, 0.42], [0.65, 0.35]]
+    for (const [k, step] of steps.entries()) {
+      const sp = (x, l) => p((k + x) / steps.length, l)
+      const blob = step.length === 1
+        ? await compressOne(f, step[0], sp)
+        : blobOf(await (await rasterize(f, { scale: step[0], quality: step[1], progress: (x) => sp(x, 'Flattening pages to fit the target…') })).save({ useObjectStreams: true }), 'pdf')
+      if (blob.size < best.size) best = blob
+      if (blob.size <= target) {
+        note = fitNote(true, target) + (step.length > 1 ? ' (pages flattened to images)' : '')
+        break
+      }
+    }
+    out.push({ name, blob: best, note })
   }
   return out
 }

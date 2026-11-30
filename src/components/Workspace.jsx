@@ -1,6 +1,8 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { download, ext, fmtSize, zipOutputs } from '../lib/util.js'
 import ConvertAnimation from './ConvertAnimation.jsx'
+import { takePending } from '../lib/handoff.js'
+import { SendSheet } from './Transfer.jsx'
 
 const defaults = (tool) => Object.fromEntries((tool.options || []).map((o) => [o.key, o.default]))
 
@@ -47,9 +49,10 @@ export default function Workspace({ tool }) {
   const [results, setResults] = useState([])
   const [error, setError] = useState('')
   const [drag, setDrag] = useState(false)
+  const [sending, setSending] = useState(false)
   const input = useRef()
 
-  useEffect(() => { setFiles([]); setOpts(defaults(tool)); setPhase('idle'); setResults([]) }, [tool])
+  useEffect(() => { const p = takePending(); setFiles(p ? (tool.multiple ? p : p.slice(0, 1)) : []); setOpts(defaults(tool)); setPhase('idle'); setResults([]) }, [tool])
 
   // Tools that can't report progress get a smooth asymptotic creep so the bar never looks frozen.
   useEffect(() => {
@@ -121,7 +124,7 @@ export default function Workspace({ tool }) {
           {results.map((r, i) => (
             <div className="res" key={i}>
               <span className="res-ext">{ext(r.name).toUpperCase() || 'FILE'}</span>
-              <span className="res-name">{r.name}<small>{fmtSize(r.blob.size)}</small></span>
+              <span className="res-name">{r.name}<small>{fmtSize(r.blob.size)}{r.note && <> · <span className={/✓/.test(r.note) ? 'ok' : ''}>{r.note}</span></>}</small></span>
               {/^(application\/pdf|image\/|text\/|video\/|audio\/)/.test(r.blob.type) && (
                 <button className="btn-ghost sm" onClick={() => window.open(URL.createObjectURL(r.blob), '_blank')}>Preview</button>
               )}
@@ -133,8 +136,10 @@ export default function Workspace({ tool }) {
           {results.length > 1 && (
             <button className="btn-dark" onClick={async () => download(await zipOutputs(results), `${tool.id}-files.zip`)}>Download all (.zip)</button>
           )}
+          <button className="btn-ghost" onClick={() => setSending(true)}>📲 Send to device</button>
           <button className="btn-ghost" onClick={() => { setFiles([]); setResults([]); setPhase('idle') }}>Start over</button>
         </div>
+        {sending && <SendSheet files={results.map((r) => (r.blob instanceof File && r.blob.name === r.name ? r.blob : new File([r.blob], r.name, { type: r.blob.type })))} onClose={() => setSending(false)} />}
       </div>
     )
 

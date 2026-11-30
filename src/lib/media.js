@@ -1,4 +1,4 @@
-import { base, blobOf, ext } from './util.js'
+import { base, blobOf, ext, targetBytes, fitNote } from './util.js'
 
 // FFmpeg compiled to WebAssembly (single-thread core: no special COOP/COEP headers needed,
 // works on iOS/Android). Input files are mounted with WORKERFS, so they're read lazily
@@ -69,7 +69,8 @@ async function probe(ff, input, logs) {
   const start = logs.length
   await ff.exec(['-hide_banner', '-i', input]).catch(() => {})
   const text = logs.slice(start).join('\n')
-  return { video: text.match(/Video: (\w+)/)?.[1], audio: text.match(/Audio: (\w+)/)?.[1] }
+  const d = text.match(/Duration: (\d+):(\d+):([\d.]+)/)
+  return { video: text.match(/Video: (\w+)/)?.[1], audio: text.match(/Audio: (\w+)/)?.[1], duration: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0 }
 }
 
 export const VIDEO = ['mp4', 'webm', 'mov', 'mkv', 'avi', 'gif']
@@ -115,25 +116,74 @@ export async function convertMedia(files, { format, fast = true }, progress) {
 
 const VLEVEL = { low: { crf: 26, h: 1080, a: '128k' }, recommended: { crf: 30, h: 720, a: '96k' }, extreme: { crf: 35, h: 480, a: '64k' } }
 
-export async function compressVideo(files, { level }, progress) {
-  const L = VLEVEL[level] || VLEVEL.recommended
+// Bitrate budget for a byte target: total kbps split into audio + video, resolution picked to suit.
+export function budget(target, duration) {
+  const total = (target * 8) / duration / 1000
+  const a = Math.round(Math.max(24, Math.min(96, total * 0.12)))
+  const v = Math.round(Math.max(30, total - a))
+  const h = v > 2500 ? 1080 : v > 1200 ? 720 : v > 600 ? 480 : v > 300 ? 360 : 240
+  return { a, v, h, total }
+}
+
+// Encode toward a byte budget; if the encoder overshoots, tighten and retry (max 3 passes).
+async function toTarget(f, target, progress, label, outExt, build) {
+  let factor = 1, data = null
+  for (let i = 0; i < 3; i++) {
+    data = await run(f, async (input, ff, logs) => {
+      const info = await probe(ff, input, logs)
+      if (!info.duration) throw new Error(`Couldn't read the length of "${f.name}".`)
+      return build(input, budget(target * factor, info.duration), info)
+    }, outExt, progress, i ? `${label} · pass ${i + 1} (tightening)` : label)
+    if (data.length <= target) return { data, hit: true }
+    factor *= (target / data.length) * 0.93
+  }
+  return { data, hit: false }
+}
+
+
+export async function compressVideo(files, opts, progress) {
+  const L = VLEVEL[opts.level] || VLEVEL.recommended
+  const target = targetBytes(opts)
   const out = []
   for (const [i, f] of files.entries()) {
     const label = `Compressing ${f.name}`
-    const data = await run(f, (input) => ['-i', input, ...H264(L.crf), '-vf', `scale=-2:min(${L.h}\\,trunc(ih/2)*2)`, '-c:a', 'aac', '-b:a', L.a, '-movflags', '+faststart'], 'mp4', (x, l) => progress((i + x) / files.length, l || label), label)
-    out.push({ name: `${base(f.name)}_compressed.mp4`, blob: data.length < f.size ? blobOf(data, 'mp4') : f })
+    const p = (x, l) => progress((i + x) / files.length, l || label)
+    const name = `${base(f.name)}_compressed.mp4`
+    if (target && f.size <= target) { out.push({ name: f.name, blob: f, note: 'Already under the target size' }); continue }
+    if (target) {
+      const { data, hit } = await toTarget(f, target, p, label, 'mp4', (input, B, info) => [
+        '-i', input, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${B.v}k`, '-maxrate', `${Math.round(B.v * 1.15)}k`, '-bufsize', `${B.v * 2}k`,
+        '-pix_fmt', 'yuv420p', '-vf', `scale=-2:min(${B.h}\\,trunc(ih/2)*2)`, ...(info.audio ? ['-c:a', 'aac', '-b:a', `${B.a}k`] : ['-an']), '-movflags', '+faststart',
+      ])
+      out.push({ name, blob: blobOf(data, 'mp4'), note: fitNote(hit, target) })
+      continue
+    }
+    const data = await run(f, (input) => ['-i', input, ...H264(L.crf), '-vf', `scale=-2:min(${L.h}\\,trunc(ih/2)*2)`, '-c:a', 'aac', '-b:a', L.a, '-movflags', '+faststart'], 'mp4', p, label)
+    out.push({ name, blob: data.length < f.size ? blobOf(data, 'mp4') : f })
   }
   return out
 }
 
 const ALEVEL = { low: '160k', recommended: '112k', extreme: '64k' }
 
-export async function compressAudio(files, { level }, progress) {
+export async function compressAudio(files, opts, progress) {
+  const target = targetBytes(opts)
   const out = []
   for (const [i, f] of files.entries()) {
     const label = `Compressing ${f.name}`
-    const data = await run(f, (input) => ['-i', input, '-vn', '-c:a', 'libmp3lame', '-b:a', ALEVEL[level] || '112k'], 'mp3', (x) => progress((i + x) / files.length, label), label)
-    out.push({ name: `${base(f.name)}_compressed.mp3`, blob: data.length < f.size ? blobOf(data, 'mp3') : f })
+    const p = (x) => progress((i + x) / files.length, label)
+    const name = `${base(f.name)}_compressed.mp3`
+    if (target && f.size <= target) { out.push({ name: f.name, blob: f, note: 'Already under the target size' }); continue }
+    if (target) {
+      const { data, hit } = await toTarget(f, target, p, label, 'mp3', (input, B) => {
+        const kbps = Math.max(8, Math.min(320, Math.floor(B.total)))
+        return ['-i', input, '-vn', '-c:a', 'libmp3lame', '-b:a', `${kbps}k`, ...(kbps < 48 ? ['-ac', '1', '-ar', '22050'] : [])]
+      })
+      out.push({ name, blob: blobOf(data, 'mp3'), note: fitNote(hit, target) })
+      continue
+    }
+    const data = await run(f, (input) => ['-i', input, '-vn', '-c:a', 'libmp3lame', '-b:a', ALEVEL[opts.level] || '112k'], 'mp3', p, label)
+    out.push({ name, blob: data.length < f.size ? blobOf(data, 'mp3') : f })
   }
   return out
 }

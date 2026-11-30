@@ -62,3 +62,15 @@ export function parseRanges(str, total) {
   if (!groups.length) throw new Error('Enter page ranges, e.g. 1-3, 5')
   return groups
 }
+
+// "Target size" option → byte budget (MB = 10^6, with a 3% safety margin), or 0 for none.
+export function targetBytes(o = {}) {
+  const mb = o.target === 'custom' ? +o.customMB : +o.target
+  return mb > 0 ? Math.floor(mb * 1e6 * 0.97) : 0
+}
+
+export function fitNote(hit, target) {
+  const mb = target / 0.97 / 1e6
+  const label = mb >= 1 ? `${Math.round(mb)} MB` : `${Math.round(mb * 1000)} KB`
+  return hit ? `Fits the ${label} target ✓` : 'Smallest possible — still above the target'
+}

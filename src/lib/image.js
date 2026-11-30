@@ -1,4 +1,4 @@
-import { rename, ext, base } from './util.js'
+import { rename, ext, base, targetBytes, fitNote } from './util.js'
 
 export const IMG_MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif' }
 const MIME_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' }
@@ -100,22 +100,53 @@ export async function resizeImages(files, { mode, percent, width, height }, prog
 
 const ILEVEL = { low: { q: 0.82, max: 4000, colors: 0 }, recommended: { q: 0.7, max: 2560, colors: 256 }, extreme: { q: 0.5, max: 1600, colors: 96 } }
 
-export async function compressImages(files, { level }, progress) {
-  const L = ILEVEL[level] || ILEVEL.recommended
+async function pngQuant(img, w, h, colors) {
+  const [c, x] = canvas(w, h)
+  x.drawImage(img, 0, 0, c.width, c.height)
+  const UPNG = (await import('upng-js')).default
+  return new Blob([UPNG.encode([x.getImageData(0, 0, c.width, c.height).data.buffer], c.width, c.height, colors)], { type: 'image/png' })
+}
+
+// Largest scale, then highest quality, that fits the byte budget.
+async function fitToTarget(img, e, target) {
+  let best = null
+  const keep = (b) => { if (!best || b.size < best.size) best = b; return b }
+  for (const s of [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.12]) {
+    const w = img.width * s, h = img.height * s
+    if (e === 'png') {
+      for (const colors of [256, 64, 16]) if (keep(await pngQuant(img, w, h, colors)).size <= target) return { blob: best, hit: true }
+      continue
+    }
+    if (keep((await encode(img, e, 0.3, w, h)).blob).size > target) continue // even lowest quality too big → shrink
+    let lo = 0.3, hi = 0.95, found = best
+    for (let k = 0; k < 5; k++) {
+      const q = (lo + hi) / 2
+      const b = (await encode(img, e, q, w, h)).blob
+      if (b.size <= target) { found = b; lo = q } else hi = q
+    }
+    return { blob: found, hit: true }
+  }
+  return { blob: best, hit: false }
+}
+
+export async function compressImages(files, opts, progress) {
+  const L = ILEVEL[opts.level] || ILEVEL.recommended
+  const target = targetBytes(opts)
   const out = []
   for (const [i, f] of files.entries()) {
     progress(i / files.length, `Compressing ${f.name}`)
-    const img = await loadImage(f)
-    const [w, h] = fit(img, L.max, L.max)
     const e = keepExt(f)
-    let blob
-    if (e === 'png') {
-      const [c, x] = canvas(w, h)
-      x.drawImage(img, 0, 0, c.width, c.height)
-      const UPNG = (await import('upng-js')).default
-      blob = new Blob([UPNG.encode([x.getImageData(0, 0, c.width, c.height).data.buffer], c.width, c.height, L.colors)], { type: 'image/png' })
-    } else blob = (await encode(img, e, L.q, w, h)).blob
-    out.push({ name: `${base(f.name)}_compressed.${ext(f.name) === 'png' ? 'png' : (MIME_EXT[blob.type] || e)}`, blob: blob.size < f.size ? blob : f })
+    const name = (b) => `${base(f.name)}_compressed.${e === 'png' ? 'png' : (MIME_EXT[b.type] || e)}`
+    if (target && f.size <= target) { out.push({ name: f.name, blob: f, note: 'Already under the target size' }); continue }
+    const img = await loadImage(f)
+    if (target) {
+      const { blob, hit } = await fitToTarget(img, e, target)
+      out.push({ name: name(blob), blob, note: fitNote(hit, target) })
+      continue
+    }
+    const [w, h] = fit(img, L.max, L.max)
+    const blob = e === 'png' ? await pngQuant(img, w, h, L.colors) : (await encode(img, e, L.q, w, h)).blob
+    out.push({ name: name(blob), blob: blob.size < f.size ? blob : f })
   }
   return out
 }

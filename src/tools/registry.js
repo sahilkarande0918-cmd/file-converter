@@ -28,6 +28,12 @@ const RANGES_HELP = 'e.g. 1-3, 5, 8-'
 const VIDEO_ACCEPT = 'video/*,.mov,.mkv,.avi,.wmv,.flv,.3gp,.m4v,.mts,.m2ts,.ts,.vob,.ogv'
 const AUDIO_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,.wma,.amr,.aiff,.caf'
 const LEVELS = { key: 'level', label: 'Compression', type: 'select', choices: [['low', 'Light'], ['recommended', 'Recommended'], ['extreme', 'Extreme']], default: 'recommended' }
+// Target-size compression: pick where the file must fit and we search for the best quality that does.
+const SIZE_OPTS = [
+  { key: 'target', label: 'Make it fit', type: 'select', choices: [['', 'Best balance'], ['25', 'Gmail · 25 MB'], ['16', 'WhatsApp · 16 MB'], ['10', '10 MB'], ['5', '5 MB'], ['1', '1 MB'], ['custom', 'Custom size']], default: '' },
+  { key: 'customMB', label: 'Maximum size (MB)', type: 'number', default: 8, when: (o) => o.target === 'custom' },
+  { ...LEVELS, when: (o) => !o.target },
+]
 const fixed = (key, value) => ({ key, default: value, when: () => false })
 const VIDEO_OUT = ['mp4', 'webm', 'mov', 'mkv', 'avi', 'gif', 'mp3', 'wav', 'm4a']
 const AUDIO_OUT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus']
@@ -35,6 +41,10 @@ const ext0 = (files) => (files[0]?.name.split('.').pop() || 'file').toLowerCase(
 const IMG_ACCEPT = 'image/*,.heic,.heif,.avif,.webp,.bmp,.tif,.tiff,.ico,.svg'
 
 export const TOOLS = [
+  {
+    id: 'send', href: '/send', name: 'Send to Device', badge: 'QR', color: '#2f7cf6', cat: 'convert',
+    desc: 'Scan a QR code to beam files straight to your phone or laptop — no upload, no limit.',
+  },
   {
     id: 'converter', name: 'Convert Anything', badge: 'ANY', color: '#111111', cat: 'convert',
     desc: 'Drop any file — PDF, Office, image, video, audio, spreadsheet — and pick the format you need.',
@@ -46,7 +56,7 @@ export const TOOLS = [
     id: 'compress', name: 'File Compressor', badge: 'MIN', color: '#22a35a', cat: 'compress',
     desc: 'Shrink any file of any size — videos, images, PDFs, Office docs, audio or anything else.',
     multiple: true, to: (o, files) => ext0(files), showSaving: true, action: 'Compress',
-    options: [LEVELS],
+    options: SIZE_OPTS,
     note: 'Media is re-encoded smartly; other files are packed into a maximum-compression .zip.',
     run: lazy(uni, 'compressAny'),
   },
@@ -71,7 +81,7 @@ export const TOOLS = [
     id: 'compress-pdf', name: 'Compress PDF', badge: 'CMP', color: '#22a35a', cat: 'compress', cats: ['pdf'],
     desc: 'Shrink PDF file size while keeping text sharp and selectable.',
     accept: PDF, multiple: true, to: 'pdf', showSaving: true,
-    options: [{ key: 'level', label: 'Compression', type: 'select', choices: [['low', 'Light'], ['recommended', 'Recommended'], ['extreme', 'Extreme']], default: 'recommended' }],
+    options: SIZE_OPTS,
     note: 'Images inside the PDF are recompressed; text and vector graphics stay untouched.',
     run: lazy(pdf, 'compress'),
   },
@@ -324,13 +334,13 @@ export const TOOLS = [
   {
     id: 'compress-video', name: 'Compress Video', badge: 'CMP', color: '#e11d48', cat: 'compress', cats: ['media'],
     desc: 'Make videos much smaller for WhatsApp, email or uploads — any size in.',
-    accept: VIDEO_ACCEPT, multiple: true, to: 'mp4', showSaving: true, options: [LEVELS],
+    accept: VIDEO_ACCEPT, multiple: true, to: 'mp4', showSaving: true, options: SIZE_OPTS,
     run: lazy(media, 'compressVideo'),
   },
   {
     id: 'compress-audio', name: 'Compress Audio', badge: 'CMP', color: '#7c3aed', cat: 'compress', cats: ['media'],
     desc: 'Reduce audio file size while keeping it clear.',
-    accept: AUDIO_ACCEPT, multiple: true, to: 'mp3', showSaving: true, options: [LEVELS],
+    accept: AUDIO_ACCEPT, multiple: true, to: 'mp3', showSaving: true, options: SIZE_OPTS,
     run: lazy(media, 'compressAudio'),
   },
   {
@@ -352,7 +362,7 @@ export const TOOLS = [
   {
     id: 'compress-image', name: 'Compress Image', badge: 'CMP', color: '#16a34a', cat: 'compress', cats: ['image'],
     desc: 'Shrink JPG, PNG, WEBP and HEIC images with minimal quality loss.',
-    accept: IMG_ACCEPT, multiple: true, to: (o, files) => ext0(files), showSaving: true, options: [LEVELS],
+    accept: IMG_ACCEPT, multiple: true, to: (o, files) => ext0(files), showSaving: true, options: SIZE_OPTS,
     run: lazy(image, 'compressImages'),
   },
   {
@@ -366,6 +376,18 @@ export const TOOLS = [
       { key: 'percent', label: 'Scale', type: 'range', min: 5, max: 200, default: 50, unit: '%', when: (o) => o.mode === 'percent' },
     ],
     run: lazy(image, 'resizeImages'),
+  },
+  {
+    id: 'remove-background', name: 'Remove Background', badge: 'AI', color: '#a855f7', cat: 'image', cats: ['edit'],
+    desc: 'Cut out people, products or pets in one click — AI runs on your device, no upload, no watermark.',
+    accept: IMG_ACCEPT, multiple: true, to: (o) => (o.bg === 'transparent' ? 'png' : 'jpg'), action: 'Remove background',
+    options: [
+      { key: 'quality', label: 'AI model', type: 'select', choices: [['best', 'Best — any subject (~45–90 MB once)'], ['fast', 'Fast — people only (~10 MB once)']], default: 'best' },
+      { key: 'bg', label: 'New background', type: 'select', choices: [['transparent', 'Transparent'], ['white', 'White'], ['color', 'Color']], default: 'transparent' },
+      { key: 'color', label: 'Background color', type: 'color', default: '#2f7cf6', when: (o) => o.bg === 'color' },
+    ],
+    note: 'The AI model downloads once and is cached — later runs start instantly and work offline.',
+    run: lazy(() => import('../lib/bg.js'), 'removeBackground'),
   },
   {
     id: 'heic-to-jpg', name: 'HEIC to JPG', badge: 'HEIC', color: '#f59e0b', cat: 'image', cats: ['convert'],

@@ -85,7 +85,7 @@ function Tools() {
       </div>
       <div className="grid">
         {list.map((t, i) => (
-          <Link key={t.id} to={`/tool/${t.id}`} className="tool-card" style={{ '--d': `${Math.min(i, 12) * 30}ms` }}>
+          <Link key={t.id} to={t.href || `/tool/${t.id}`} className="tool-card" style={{ '--d': `${Math.min(i, 12) * 30}ms` }}>
             <Badge tool={t} />
             <h3>{t.name}</h3>
             <p>{t.desc}</p>

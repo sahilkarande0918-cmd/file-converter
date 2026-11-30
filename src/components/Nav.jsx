@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, go } from '../router.jsx'
 import { scrollToTarget } from '../smooth.js'
 
@@ -22,6 +22,12 @@ const toTools = (cat) => (e) => {
 
 export default function Nav() {
   const [open, setOpen] = useState(false)
+  const [installable, setInstallable] = useState(!!window.__installPrompt)
+  useEffect(() => {
+    const f = () => setInstallable(true)
+    addEventListener('fc:installable', f)
+    return () => removeEventListener('fc:installable', f)
+  }, [])
   const links = [
     ['Get Started', toTools('all')],
     ['Convert', () => go('/tool/converter')],
@@ -41,6 +47,11 @@ export default function Nav() {
         ))}
       </nav>
       <div className="nav-icons">
+        {installable && (
+          <button className="install" onClick={async () => { const p = window.__installPrompt; p.prompt(); await p.userChoice; window.__installPrompt = null; setInstallable(false) }}>
+            Install app
+          </button>
+        )}
         <button className="circle" aria-label="Search tools" onClick={(e) => { toTools()(e); setTimeout(() => document.getElementById('tool-search')?.focus({ preventScroll: true }), 700) }}>
           <svg viewBox="0 0 24 24" width="14" height="14"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="m16 16 4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
         </button>
