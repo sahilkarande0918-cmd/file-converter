@@ -288,3 +288,19 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.04em; }
 }
 .fc.right .fc-t { left: auto; right: 12px; align-items: flex-end; }
 .fc.right .fc-g { left: auto; right: 14px; }
+
+/* ---------- page grid (organize) ---------- */
+.center { text-align: center; }
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; margin-bottom: 18px; max-height: 62vh; overflow: auto; padding: 4px; }
+.pg { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; position: relative; cursor: grab; animation: pop 0.4s var(--ease) both; }
+.pg:active { cursor: grabbing; }
+.pg-img { aspect-ratio: 3 / 4; display: grid; place-items: center; background: #f2f2f0; border-radius: 6px; overflow: hidden; }
+.pg-img img { max-width: 92%; max-height: 92%; box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.3); transition: transform 0.35s var(--ease); }
+.pg-load { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #ddd; border-top-color: var(--ink); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pg-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; }
+.pg-bar button, .pg-tools button { width: 26px; height: 26px; border-radius: 7px; background: rgba(0, 0, 0, 0.05); font-size: 13px; }
+.pg-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.2s; }
+.pg:hover .pg-tools, .pg:focus-within .pg-tools { opacity: 1; }
+.pg-tools button { background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+@media (hover: none) { .pg-tools { opacity: 1; } }

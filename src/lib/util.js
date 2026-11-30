@@ -48,3 +48,17 @@ export async function zipOutputs(outputs, onProgress) {
   }
   return new Blob([zipSync(entries)], { type: 'application/zip' })
 }
+
+// "1-3, 5, 8-" → [[0,1,2],[4],[7..total-1]] (0-based page index groups)
+export function parseRanges(str, total) {
+  const groups = []
+  for (const part of String(str ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d*)\s*-\s*(\d*)$/)
+    const [a, b] = m ? [+(m[1] || 1), +(m[2] || total)] : /^\d+$/.test(part) ? [+part, +part] : [NaN, NaN]
+    if (Number.isNaN(a)) throw new Error(`"${part}" isn't a page range. Use e.g. 1-3, 5`)
+    if (a < 1 || b > total || a > b) throw new Error(`Range "${part}" is outside pages 1–${total}`)
+    groups.push(Array.from({ length: b - a + 1 }, (_, i) => a - 1 + i))
+  }
+  if (!groups.length) throw new Error('Enter page ranges, e.g. 1-3, 5')
+  return groups
+}

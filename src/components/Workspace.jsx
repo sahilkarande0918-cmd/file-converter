@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { download, ext, fmtSize, zipOutputs } from '../lib/util.js'
 import ConvertAnimation from './ConvertAnimation.jsx'
 
@@ -145,7 +145,7 @@ export default function Workspace({ tool }) {
       {files.length > 0 && (
         <>
           {Editor ? (
-            <Editor files={files} opts={opts} setOpts={setOpts} tool={tool} />
+            <Suspense fallback={<p className="hint center">Loading editor…</p>}><Editor files={files} opts={opts} setOpts={setOpts} tool={tool} /></Suspense>
           ) : (
             <ul className="files">
               {files.map((f, i) => (
