@@ -72,6 +72,7 @@ function Tools() {
     <section id="tools" className="frame tools">
       <div className="sec-head" data-reveal>
         <h2>Every tool you need to work with files</h2>
+        <span className="count">{TOOLS.length} tools</span>
         <p>All of them free, all of them private. Pick one and drop your files in.</p>
       </div>
       <div className="tool-bar">

@@ -269,7 +269,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.04em; }
   .bubble.green { right: 2%; }
   .hero-sub { margin-top: 18px; }
   .tools, .why { padding: 36px 16px; }
-  .tool-bar { flex-direction: column; align-items: stretch; }
+  .tool-bar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .tabs { min-width: 0; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
   .tabs button { flex: none; }
   .search { min-width: 0; }
@@ -330,3 +331,4 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.04em; }
 .sig-type { font: 54px Caveat, 'Segoe Script', cursive; color: #10204a; padding: 20px; border-radius: 12px; border: 1px dashed rgba(0, 0, 0, 0.2); background: #fff; outline: none; width: 100%; }
 .opt textarea { min-height: 90px; resize: vertical; }
 .btn-ghost.sm { font-size: 12px; padding: 7px 14px; }
+.sec-head .count { display: inline-block; margin-top: 12px; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 99px; background: var(--ink); color: #fff; }

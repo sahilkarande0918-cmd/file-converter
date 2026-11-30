@@ -1,11 +1,44 @@
 # File-Converter
 
-Convert, compress and edit any file — PDF, Word, PowerPoint, Excel, images, video and audio.
-Everything runs **in the browser** (WebAssembly), so files are never uploaded and there is no size cap
-beyond your device's memory.
+**Live:** https://file-converter-studio.vercel.app
+
+Convert, compress and edit any file: PDF, Word, PowerPoint, Excel, images, video and audio.
+Everything runs **in the browser** (WebAssembly), so files are never uploaded and there is no
+server-side size cap. Works on iPhone, Android, iPad and every desktop browser.
+
+## Tools (43)
+
+| Area | Tools |
+| --- | --- |
+| Universal | Convert Anything, File Compressor (any file, any size) |
+| Organize PDF | Merge, Split/Extract, Remove pages, Organize (drag thumbnails), Rotate, Repair |
+| Convert | PDF ⇄ Word / PowerPoint / Excel, PDF → Text, PDF ⇄ JPG, HTML → PDF, Scan to PDF (camera), OCR |
+| Edit & Sign | Edit PDF, Sign PDF, Page numbers, Watermark, Crop, Compare |
+| Security | Protect (AES-256), Unlock, Redact (true removal) |
+| Video & Audio | Video/Audio converter, MOV → MP4, Video → MP3/GIF, Compress video/audio, Trim, Mute |
+| Image | Convert (JPG/PNG/WEBP/AVIF/BMP/ICO), HEIC → JPG, Resize, Compress |
+
+## How it works
+
+- **Vite + React** static site, deployed on Vercel (every push to `main` redeploys).
+- PDF: `@cantoo/pdf-lib` (edit/encrypt) + `pdfjs-dist` (render/text).
+- Office: `docx`, `pptxgenjs`, SheetJS, `docx-preview`, `pptx-preview`, `html2canvas`.
+- Media: `ffmpeg.wasm` (single-thread core from CDN; inputs mounted with WORKERFS).
+- OCR: `tesseract.js`. Images: canvas, `heic2any`, `upng-js`. Zip: `fflate` (streaming).
+- Smooth scroll: Lenis + transform-only parallax (disabled for reduced-motion users).
+
+## Known limits
+
+- "No size limit" means no upload limit: very large media is bounded by the device's memory
+  (ffmpeg.wasm output lives in memory; ~2 GB per output on desktop, less on phones).
+- Word/PowerPoint/Excel/HTML → PDF output is rendered pages (text not selectable). Run OCR PDF
+  afterwards to make it searchable.
+- Legacy `.doc` / `.ppt` aren't supported (save as `.docx` / `.pptx`). HTML → PDF takes a saved
+  `.html` file, not a URL.
 
 ```bash
 npm install
-npm run dev     # http://localhost:5173
-npm run build   # static site in dist/ — deployed on Vercel
+npm run dev               # http://localhost:5173
+npm run build             # static site in dist/
+node scripts/check.mjs    # self-check for pure helpers
 ```

@@ -1,6 +1,16 @@
+import { useEffect } from 'react'
+import { lenis } from '../smooth.js'
+
 // Full-screen overlay: source file "beams" particles into the target file, which fills up with progress.
 export default function ConvertAnimation({ from, to, p, label, color }) {
   const pct = Math.round(p * 100)
+  // Freeze page scroll and warn before closing the tab while a file is being processed.
+  useEffect(() => {
+    lenis?.stop()
+    const warn = (e) => { e.preventDefault(); e.returnValue = '' }
+    addEventListener('beforeunload', warn)
+    return () => { lenis?.start(); removeEventListener('beforeunload', warn) }
+  }, [])
   return (
     <div className="conv" data-lenis-prevent role="status" aria-live="polite">
       <div className="conv-card" style={{ '--c': color }}>

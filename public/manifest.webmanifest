@@ -1,0 +1,16 @@
+{
+  "name": "File-Converter",
+  "short_name": "Converter",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e4e4e2",
+  "theme_color": "#e4e4e2",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
