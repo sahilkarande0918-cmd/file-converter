@@ -111,6 +111,9 @@ export default function Workspace({ tool }) {
             <div className="res" key={i}>
               <span className="res-ext">{ext(r.name).toUpperCase() || 'FILE'}</span>
               <span className="res-name">{r.name}<small>{fmtSize(r.blob.size)}</small></span>
+              {/^(application\/pdf|image\/|text\/|video\/|audio\/)/.test(r.blob.type) && (
+                <button className="btn-ghost sm" onClick={() => window.open(URL.createObjectURL(r.blob), '_blank')}>Preview</button>
+              )}
               <button className="btn-dark sm" onClick={() => download(r.blob, r.name)}>Download</button>
             </div>
           ))}

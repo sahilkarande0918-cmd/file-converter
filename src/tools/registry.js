@@ -5,7 +5,9 @@ import { lazy as lazyComponent } from 'react'
 const lazy = (load, fn) => async (...args) => (await load())[fn](...args)
 const image = () => import('../lib/image.js')
 const pdf = () => import('../lib/pdf.js')
+const office = () => import('../lib/office.js')
 const PageGrid = lazyComponent(() => import('../components/PageGrid.jsx'))
+const PdfEditor = lazyComponent(() => import('../components/PdfEditor.jsx'))
 
 export const CATS = [
   ['all', 'All'],
@@ -163,6 +165,89 @@ export const TOOLS = [
     accept: PDF, multiple: true, to: 'pdf',
     options: [{ key: 'password', label: 'Current password (blank if it only has restrictions)', type: 'password', default: '' }],
     run: lazy(pdf, 'unlock'),
+  },
+  {
+    id: 'edit-pdf', name: 'Edit PDF', badge: 'EDT', color: '#7c3aed', cat: 'edit',
+    desc: 'Add text, white-out, highlights and boxes anywhere on your PDF.',
+    accept: PDF, to: 'pdf', editor: PdfEditor, editorMode: 'edit', action: 'Save PDF', run: lazy(pdf, 'applyEdits'),
+  },
+  {
+    id: 'sign-pdf', name: 'Sign PDF', badge: 'SGN', color: '#2563eb', cat: 'edit',
+    desc: 'Draw or type your signature and place it on any page.',
+    accept: PDF, to: 'pdf', editor: PdfEditor, editorMode: 'sign', action: 'Sign PDF', run: lazy(pdf, 'applyEdits'),
+  },
+  {
+    id: 'redact-pdf', name: 'Redact PDF', badge: 'RDC', color: '#111111', cat: 'secure', cats: ['edit'],
+    desc: 'Permanently black out sensitive text and images — they are removed, not just hidden.',
+    accept: PDF, to: 'pdf', editor: PdfEditor, editorMode: 'redact', action: 'Redact PDF', run: lazy(pdf, 'redact'),
+  },
+  {
+    id: 'pdf-to-word', name: 'PDF to Word', badge: 'W', color: '#2b579a', cat: 'convert',
+    desc: 'Convert PDF to an editable Word (.docx) document.',
+    accept: PDF, to: 'docx',
+    options: [{ key: 'mode', label: 'Output', type: 'select', choices: [['text', 'Editable text'], ['layout', 'Exact look (page images)']], default: 'text' }],
+    note: 'Scanned pages are kept as images — run OCR PDF first to make them editable.',
+    run: lazy(office, 'pdfToWord'),
+  },
+  {
+    id: 'pdf-to-powerpoint', name: 'PDF to PowerPoint', badge: 'P', color: '#d24726', cat: 'convert',
+    desc: 'Turn each PDF page into a PowerPoint slide (.pptx), text kept in notes.',
+    accept: PDF, to: 'pptx', run: lazy(office, 'pdfToPpt'),
+  },
+  {
+    id: 'pdf-to-excel', name: 'PDF to Excel', badge: 'X', color: '#1d7044', cat: 'convert',
+    desc: 'Pull tables and data out of PDFs into an Excel spreadsheet.',
+    accept: PDF, to: 'xlsx',
+    options: [{ key: 'layout', label: 'Sheets', type: 'select', choices: [['pages', 'One sheet per page'], ['one', 'Everything in one sheet']], default: 'pages' }],
+    run: lazy(office, 'pdfToExcel'),
+  },
+  {
+    id: 'pdf-to-text', name: 'PDF to Text', badge: 'TXT', color: '#475569', cat: 'convert',
+    desc: 'Extract all the text from a PDF into a plain .txt file.',
+    accept: PDF, to: 'txt', run: lazy(office, 'pdfToText'),
+  },
+  {
+    id: 'word-to-pdf', name: 'Word to PDF', badge: 'W', color: '#2b579a', cat: 'convert',
+    desc: 'Make DOCX files easy to read and share by converting them to PDF.',
+    accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', multiple: true, to: 'pdf',
+    run: lazy(office, 'wordToPdf'),
+  },
+  {
+    id: 'powerpoint-to-pdf', name: 'PowerPoint to PDF', badge: 'P', color: '#d24726', cat: 'convert',
+    desc: 'Turn PPTX slideshows into PDFs that open anywhere.',
+    accept: '.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation', multiple: true, to: 'pdf',
+    run: lazy(office, 'pptToPdf'),
+  },
+  {
+    id: 'excel-to-pdf', name: 'Excel to PDF', badge: 'X', color: '#1d7044', cat: 'convert',
+    desc: 'Convert XLSX, XLS, ODS and CSV spreadsheets to PDF tables.',
+    accept: '.xlsx,.xls,.xlsm,.ods,.csv', multiple: true, to: 'pdf',
+    options: [{ key: 'rowsPerPage', label: 'Rows per page', type: 'range', min: 15, max: 80, default: 40 }],
+    run: lazy(office, 'excelToPdf'),
+  },
+  {
+    id: 'html-to-pdf', name: 'HTML to PDF', badge: '</>', color: '#ea580c', cat: 'convert',
+    desc: 'Convert saved web pages (.html) into PDF documents.',
+    accept: '.html,.htm,text/html', multiple: true, to: 'pdf',
+    options: [{ key: 'width', label: 'Page width', type: 'select', choices: [[794, 'A4'], [1024, 'Tablet'], [1280, 'Desktop']], default: 1024 }],
+    run: lazy(office, 'htmlToPdf'),
+  },
+  {
+    id: 'ocr-pdf', name: 'OCR PDF', badge: 'OCR', color: '#0d9488', cat: 'convert', cats: ['edit'],
+    desc: 'Make scanned PDFs and photos searchable and copyable with text recognition.',
+    accept: `${PDF},image/*`, multiple: true, to: (o) => (o.output === 'txt' ? 'txt' : 'pdf'),
+    options: [
+      { key: 'lang', label: 'Document language', type: 'select', choices: [['eng', 'English'], ['hin', 'Hindi'], ['mar', 'Marathi'], ['spa', 'Spanish'], ['fra', 'French'], ['deu', 'German'], ['por', 'Portuguese'], ['ara', 'Arabic'], ['chi_sim', 'Chinese'], ['jpn', 'Japanese']], default: 'eng' },
+      { key: 'output', label: 'Output', type: 'select', choices: [['pdf', 'Searchable PDF'], ['txt', 'Text file'], ['both', 'Both']], default: 'pdf' },
+    ],
+    note: 'Language data (~2–15 MB) downloads once on first use.',
+    run: lazy(office, 'ocr'),
+  },
+  {
+    id: 'compare-pdf', name: 'Compare PDF', badge: 'CMP', color: '#db2777', cat: 'edit',
+    desc: 'Spot every text difference between two versions of a document.',
+    accept: PDF, multiple: true, min: 2, to: 'html', action: 'Compare',
+    run: lazy(office, 'comparePdf'),
   },
   {
     id: 'image-converter', name: 'Convert Image', badge: 'IMG', color: '#f5b400', cat: 'image',

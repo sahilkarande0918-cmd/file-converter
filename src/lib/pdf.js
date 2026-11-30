@@ -325,3 +325,77 @@ export async function imagesToPdf(files, { size = 'fit', orientation = 'auto', m
   const name = files.length === 1 ? rename(files[0].name, 'pdf') : scan ? 'scan.pdf' : 'images.pdf'
   return [await save(doc, name)]
 }
+
+// ---------- visual editor output (Edit / Sign) ----------
+const dataBytes = async (url) => new Uint8Array(await (await fetch(url)).arrayBuffer())
+const FILLS = { '#ffffff': [rgb(1, 1, 1), 1], 'rgba(255,230,0,.45)': [rgb(1, 0.9, 0), 0.45], '#000000': [rgb(0, 0, 0), 1] }
+
+async function textAsPng(text, size, color) {
+  const [c, x] = canvas(10, 10)
+  x.font = `${size * 4}px sans-serif`
+  c.width = Math.ceil(x.measureText(text).width) + 8
+  c.height = Math.ceil(size * 5)
+  x.font = `${size * 4}px sans-serif`
+  x.fillStyle = color
+  x.textBaseline = 'top'
+  x.fillText(text, 4, size * 0.4)
+  return { bytes: new Uint8Array(await (await toBlob(c)).arrayBuffer()), w: c.width / 4, h: c.height / 4 }
+}
+
+// ponytail: coordinates assume unrotated pages (the common case).
+export async function applyEdits([f], { items = [] }, progress) {
+  const live = items.filter((it) => it.type !== 'text' || it.text.trim())
+  if (!live.length) throw new Error('Add something to the document first.')
+  const doc = await open(f)
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const pages = doc.getPages()
+  const imgs = {}
+  for (const [i, it] of live.entries()) {
+    progress(i / live.length, 'Applying changes…')
+    const p = pages[it.page]
+    const b = p.getCropBox()
+    const X = b.x + it.x * b.width
+    const top = b.y + b.height - it.y * b.height
+    if (it.type === 'text') {
+      // Helvetica only covers Latin-1; other scripts (Hindi, Arabic, CJK, emoji) are drawn as an image.
+      if (/^[\x20-\x7E\u00A0-\u00FF]*$/.test(it.text)) {
+        p.drawText(it.text, { x: X, y: top - it.size * 0.82, size: it.size, font, color: hex(it.color) })
+      } else {
+        const t = await textAsPng(it.text, it.size, it.color)
+        p.drawImage(await doc.embedPng(t.bytes), { x: X, y: top - t.h, width: t.w, height: t.h })
+      }
+    } else if (it.type === 'rect') {
+      const [color, opacity] = FILLS[it.fill] || [null, 1]
+      p.drawRectangle({ x: X, y: top - it.h * b.height, width: it.w * b.width, height: it.h * b.height, color: color || undefined, opacity, borderColor: it.border ? hex(it.border) : undefined, borderWidth: it.border ? 2 : 0 })
+    } else if (it.type === 'image') {
+      imgs[it.url] ||= await doc.embedPng(await dataBytes(it.url))
+      p.drawImage(imgs[it.url], { x: X, y: top - it.h * b.height, width: it.w * b.width, height: it.h * b.height })
+    }
+  }
+  return [await save(doc, `${base(f.name)}_${live.some((i) => i.type === 'image') ? 'signed' : 'edited'}.pdf`)]
+}
+
+// True redaction: affected pages are re-rendered as images with the boxes burned in,
+// so the hidden text/vectors no longer exist in the file.
+export async function redact([f], { items = [] }, progress) {
+  const boxes = items.filter((it) => it.type === 'rect')
+  if (!boxes.length) throw new Error('Draw at least one area to redact.')
+  const src = await open(f)
+  const js = await openJs(f)
+  const doc = await PDFDocument.create()
+  const hit = new Set(boxes.map((b) => b.page))
+  for (let i = 0; i < src.getPageCount(); i++) {
+    progress(i / src.getPageCount(), `Page ${i + 1}`)
+    if (!hit.has(i)) { const [p] = await doc.copyPages(src, [i]); doc.addPage(p); continue }
+    const c = await renderPage(js, i, 2.5)
+    const x = c.getContext('2d')
+    x.fillStyle = '#000'
+    for (const bx of boxes.filter((b) => b.page === i)) x.fillRect(bx.x * c.width, bx.y * c.height, bx.w * c.width, bx.h * c.height)
+    const img = await doc.embedJpg(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer())
+    const vp = (await js.getPage(i + 1)).getViewport({ scale: 1 })
+    const p = doc.addPage([vp.width, vp.height])
+    p.drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height })
+    c.width = 0
+  }
+  return [await save(doc, `${base(f.name)}_redacted.pdf`)]
+}
