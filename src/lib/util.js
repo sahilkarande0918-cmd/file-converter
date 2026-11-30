@@ -1,0 +1,50 @@
+export const ext = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '')
+export const base = (name) => (name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : name)
+export const rename = (name, newExt) => `${base(name)}.${newExt}`
+
+export function fmtSize(n) {
+  if (n < 1024) return `${n} B`
+  const u = ['KB', 'MB', 'GB', 'TB']
+  let i = -1
+  do { n /= 1024; i++ } while (n >= 1024 && i < u.length - 1)
+  return `${n.toFixed(n < 10 ? 1 : 0)} ${u[i]}`
+}
+
+export const MIME = {
+  pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', ico: 'image/x-icon', svg: 'image/svg+xml',
+  txt: 'text/plain', html: 'text/html', csv: 'text/csv', json: 'application/json', md: 'text/markdown',
+  zip: 'application/zip', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac',
+  flac: 'audio/flac', opus: 'audio/opus',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
+
+export const blobOf = (data, e) => new Blob([data], { type: MIME[e] || 'application/octet-stream' })
+
+export function download(blob, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+}
+
+// Bundle many outputs into one zip without recompressing already-compressed media.
+export async function zipOutputs(outputs, onProgress) {
+  const { zipSync } = await import('fflate')
+  const entries = {}
+  const used = new Set()
+  for (const [i, o] of outputs.entries()) {
+    let n = o.name, k = 1
+    while (used.has(n)) n = `${base(o.name)} (${k++}).${ext(o.name)}`
+    used.add(n)
+    entries[n] = [new Uint8Array(await o.blob.arrayBuffer()), { level: 0 }]
+    onProgress?.((i + 1) / outputs.length)
+  }
+  return new Blob([zipSync(entries)], { type: 'application/zip' })
+}
