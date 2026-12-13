@@ -1,5 +1,5 @@
 import { base, blobOf, ext } from './util.js'
-import { segment, sentences, stylometry, tellsIn, wordCount, isProtected, lostFacts } from './aitext.js'
+import { segment, sentences, stylometry, tellsIn, wordCount, isProtected, lostFacts, joinLines } from './aitext.js'
 
 // ---------- text extraction (structure-aware: paragraphs + headings) ----------
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -21,9 +21,13 @@ async function fromDocx(file) {
     }
     if (!text.trim()) continue
     const style = p.getElementsByTagNameNS(W, 'pStyle')[0]?.getAttributeNS(W, 'val') || ''
-    paragraphs.push({ text: text.trim(), heading: /^(heading|title|subtitle)/i.test(style) || !!p.getElementsByTagNameNS(W, 'outlineLvl')[0], node: p })
+    paragraphs.push({ text: text.trim(), heading: /^(heading|title|subtitle)/i.test(style) || !!p.getElementsByTagNameNS(W, 'outlineLvl')[0], node: p, list: !!p.getElementsByTagNameNS(W, 'numPr')[0] })
   }
-  return { kind: 'docx', paragraphs, docx: { zip, xml } }
+  // Files converted from PDF often store every printed line as its own paragraph: rejoin them
+  // (never across table cells or Word list items) so whole paragraphs get analysed and rewritten.
+  const joined = joinLines(paragraphs, (a, b) => a.node.parentNode === b.node.parentNode && !a.list && !b.list)
+  for (const j of joined) j.nodes = j.parts.map((i) => paragraphs[i].node)
+  return { kind: 'docx', paragraphs: joined, docx: { zip, xml }, joinedFrom: paragraphs.length }
 }
 
 async function fromPdf(file) {
@@ -159,8 +163,12 @@ async function classifier(which, progress) {
 // Scores are cached per (detector, passage), so re-checking a long document only scores what changed.
 // ponytail: unbounded in-memory cache; fine per page session, add LRU if memory becomes an issue.
 const memo = new Map()
+const locks = {}
+// One inference at a time per model (parallel rewrite workers share the same ONNX session).
+const exclusive = (which, fn) => (locks[which] = (locks[which] || Promise.resolve()).then(fn, fn))
 export async function aiProbability(texts, progress, from = 0.35, to = 1, which = 'tmr') {
-  const run = await classifier(which, progress)
+  const pipe = await classifier(which, progress)
+  const run = (t, o) => exclusive(which, () => pipe(t, o))
   const out = []
   for (const [i, t] of texts.entries()) {
     const key = `${which}\u0000${t}`
@@ -254,11 +262,11 @@ const batchesOf = (idx, texts, maxWords = 450) => {
   return out.filter((b) => b.length)
 }
 
-// How "AI" one passage looks to both detectors plus style signals (lower = more human).
+// How "AI" one candidate looks (lower = more human). The robust detector rates every AI rewrite 94–99%
+// (measured), so it can't tell candidates apart; the standard detector + style signals can, at half the cost.
 async function blend(text) {
-  const [t] = await aiProbability([text], null, 0, 0, 'tmr')
   const [f] = await aiProbability([text], null, 0, 0, 'fakespot')
-  return 0.45 * t + 0.4 * f + 0.15 * (stylometry(text).style / 100)
+  return 0.75 * f + 0.25 * (stylometry(text).style / 100)
 }
 
 const withTexts = (doc, texts) => ({ ...doc, paragraphs: doc.paragraphs.map((p, i) => ({ ...p, text: texts[i] })) })
@@ -280,34 +288,42 @@ export async function humanize(doc, before, { tone = 'natural', rounds = 2 }, pr
     const variants = todo.length > 400 ? 1 : todo.length > 120 ? 2 : 3
     const batches = batchesOf(todo, texts, variants > 1 ? 300 : 450)
     const base0 = 0.1 + ((round - 1) / rounds) * 0.82, span = 0.82 / rounds
-    let improved = 0, quotaFails = 0
-    for (const [b, idx] of batches.entries()) {
-      if (quotaFails >= 2) { idx.forEach((i) => failed.add(i)); continue } // free quota used up: don't wait on every batch
-      progress(base0 + (span * b) / batches.length, `Round ${round}: rewriting ${todo.length} flagged paragraph${todo.length > 1 ? 's' : ''} · batch ${b + 1}/${batches.length}`)
-      let out
-      try {
-        out = await rewrite(idx.map((i) => texts[i]), { tone, strength: round === 1 ? 'normal' : 'strong', variants },
-          (s) => progress(null, `All free AI models are busy — resuming in ${s}s…`))
-      } catch (e) {
-        if (!improved && round === 1 && b === 0 && !/busy|rate/i.test(e.message)) throw e // misconfigured: surface it
-        idx.forEach((i) => failed.add(i))
-        if (/busy|rate/i.test(e.message)) quotaFails++
-        continue
-      }
-      quotaFails = 0
-      for (const [k, i] of idx.entries()) {
-        const cands = [out?.[k]].flat().map((t) => t?.trim()).filter((t) => {
-          if (!t) return false
-          const ratio = wordCount(t) / wordCount(original[i])
-          return ratio > 0.55 && ratio < 1.7 && !lostFacts(original[i], t).length // never lose a fact
-        })
-        if (!cands.length) continue
-        progress(null, `Round ${round}: picking the most human version · batch ${b + 1}/${batches.length}`)
-        let best = texts[i], bestScore = await blend(texts[i])
-        for (const c of cands) { const s = await blend(c); if (s < bestScore - 0.01) { best = c; bestScore = s } }
-        if (best !== texts[i]) { texts[i] = best; improved++; failed.delete(i) }
+    let improved = 0, quotaFails = 0, done = 0, fatal = null
+    // Up to 3 batches in flight at once (the API spreads them across the free models).
+    const queue = [...batches.entries()]
+    const worker = async () => {
+      for (let item; (item = queue.shift()) && !fatal;) {
+        const [b, idx] = item
+        if (quotaFails >= 2) { idx.forEach((i) => failed.add(i)); continue } // free quota used up: don't wait on every batch
+        let out
+        try {
+          out = await rewrite(idx.map((i) => texts[i]), { tone, strength: round === 1 ? 'normal' : 'strong', variants },
+            (s) => progress(null, `All free AI models are busy — resuming in ${s}s…`))
+          quotaFails = 0
+        } catch (e) {
+          if (!improved && round === 1 && b === 0 && !/busy|rate/i.test(e.message)) { fatal = e; return } // misconfigured: surface it
+          idx.forEach((i) => failed.add(i))
+          if (/busy|rate/i.test(e.message)) quotaFails++
+          continue
+        }
+        for (const [k, i] of idx.entries()) {
+          const cands = [out?.[k]].flat().map((t) => t?.trim()).filter((t) => {
+            if (!t) return false
+            const ratio = wordCount(t) / wordCount(original[i])
+            return ratio > 0.55 && ratio < 1.7 && !lostFacts(original[i], t).length // never lose a fact
+          })
+          if (!cands.length) continue
+          let best = texts[i], bestScore = await blend(texts[i])
+          for (const c of cands) { const s = await blend(c); if (s < bestScore - 0.01) { best = c; bestScore = s } }
+          if (best !== texts[i]) { texts[i] = best; improved++; failed.delete(i) }
+        }
+        done++
+        progress(base0 + (span * done) / batches.length, `Round ${round}: ${done} of ${batches.length} batches rewritten · ${improved} paragraphs improved`)
       }
     }
+    progress(base0, `Round ${round}: rewriting ${todo.length} flagged paragraph${todo.length > 1 ? 's' : ''}…`)
+    await Promise.all([worker(), worker(), worker()])
+    if (fatal) throw fatal
     progress(base0 + span * 0.97, `Round ${round}: re-checking the whole document…`)
     current = await analyze(withTexts(doc, texts), null)
     log.push({ round, score: current.score })
@@ -328,11 +344,13 @@ export async function exportDocument(doc, texts) {
     const { zipSync, strToU8 } = await import('fflate')
     doc.paragraphs.forEach((p, i) => {
       if (texts[i] === p.text) return
-      const ts = p.node.getElementsByTagNameNS(W, 't')
+      const [first, ...rest] = p.nodes
+      const ts = first.getElementsByTagNameNS(W, 't')
       if (!ts.length) return
       ts[0].textContent = texts[i]
       ts[0].setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve')
       for (let k = 1; k < ts.length; k++) ts[k].textContent = ''
+      for (const n of rest) n.parentNode?.removeChild(n) // former continuation lines: the text now flows in one paragraph
     })
     const files = { ...doc.docx.zip, 'word/document.xml': strToU8(new XMLSerializer().serializeToString(doc.docx.xml)) }
     out.unshift({ name: `${name}_humanized.docx`, blob: blobOf(zipSync(files), 'docx') })

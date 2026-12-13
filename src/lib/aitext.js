@@ -216,3 +216,25 @@ export function styleMatch(a, b) {
   const fw = fx.reduce((s, v, i) => s + v * fy[i], 0) / (Math.hypot(...fx) * Math.hypot(...fy) || 1)
   return Math.round(100 * (0.75 * coreScore + 0.25 * fw))
 }
+
+// ---------- rejoin documents saved one visual line per paragraph (common after PDF→Word) ----------
+const ENDS = /[.!?:;”"')\]…]$/
+const HEADINGISH = (t) => wordCount(t) < 14 && (/^[A-Z][A-Z0-9 ,:&()/–-]{3,}$/.test(t) || /^(\d+(\.\d+)*\.?\s+\S|(chapter|appendix|table|fig(ure)?)\b)/i.test(t))
+const LISTISH = (t) => /^([-*•▪◦☐☒✓]|\(?[a-z0-9]{1,2}[.)])\s/i.test(t)
+
+// Returns logical paragraphs; each keeps `parts` (indices into the input) so edits can be written back.
+export function joinLines(paragraphs, sameContainer = () => true) {
+  const out = []
+  paragraphs.forEach((p, i) => {
+    const t = p.text.trim()
+    const prev = out.at(-1)
+    const canJoin = prev && !prev.heading && !p.heading && !HEADINGISH(t) && !LISTISH(t) && !ENDS.test(prev.text) &&
+      sameContainer(paragraphs[prev.parts.at(-1)], p) && wordCount(prev.text) >= 4
+    if (canJoin) {
+      // a hyphen ending a Word line is almost always a real compound ("Arduino-" + "based"), so keep it
+      prev.text = prev.text.endsWith('-') ? prev.text + t : `${prev.text} ${t}`
+      prev.parts.push(i)
+    } else out.push({ ...p, text: t, heading: p.heading || (HEADINGISH(t) && !ENDS.test(t)), parts: [i] })
+  })
+  return out
+}

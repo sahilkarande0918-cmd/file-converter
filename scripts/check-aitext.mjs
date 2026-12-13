@@ -37,3 +37,11 @@ console.log('ok styleMatch', styleMatch(human, human2), styleMatch(ai, human2))
 // a 30+ word paragraph is scored on its own, so editing it shows its own score
 assert.equal(segment([{ text: 'x '.repeat(47) }, { text: 'y '.repeat(80) }]).length, 2)
 console.log('ok segment granularity')
+import { joinLines } from '../src/lib/aitext.js'
+const lines = ['CHAPTER 1: INTRODUCTION', 'Beam deflection governs the stiffness of structural members, yet in teaching laboratories it', 'is still often read manually from a dial gauge. This project develops a low-cost, Arduino-', 'based system that records the load.', '1.2 Problem Statement', '- first bullet item here', '- second bullet item']
+const joined = joinLines(lines.map((text) => ({ text, heading: false })))
+assert.equal(joined.length, 5)
+assert.ok(joined[0].heading && joined[2].heading)
+assert.equal(joined[1].text, 'Beam deflection governs the stiffness of structural members, yet in teaching laboratories it is still often read manually from a dial gauge. This project develops a low-cost, Arduino-based system that records the load.')
+assert.deepEqual(joined[1].parts, [1, 2, 3])
+console.log('ok joinLines')
