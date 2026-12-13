@@ -1,0 +1,34 @@
+// node scripts/check-aitext.mjs — self-check for the AI-detector text logic.
+import assert from 'node:assert/strict'
+import { sentences, segment, stylometry, tellsIn, wordDiff, lostFacts, similarity, isProtected } from '../src/lib/aitext.js'
+
+assert.deepEqual(sentences('Dr. Smith arrived at 5 p.m. today. He left! Did he? Yes.'), ['Dr. Smith arrived at 5 p.m. today.', 'He left!', 'Did he?', 'Yes.'])
+assert.deepEqual(sentences('Version 2.5 shipped. Great.'), ['Version 2.5 shipped.', 'Great.'])
+
+const ai = 'In today\'s fast-paced world, technology plays a crucial role in shaping society. Furthermore, it is important to note that innovation fosters growth. Moreover, organizations must leverage robust solutions to navigate the ever-evolving landscape. In conclusion, embracing change is paramount for success.'
+const human = 'I missed the bus again. Third time this week, and the driver saw me — I swear he did. So I walked. Took forty minutes, my shoes got soaked, and by the time I got to work Dave had already eaten the last donut. Typical Tuesday, honestly.'
+const sa = stylometry(ai), sh = stylometry(human)
+assert.ok(sa.style > sh.style + 25, `style AI ${sa.style} vs human ${sh.style}`)
+assert.ok(sa.aiPhrases >= 8)
+assert.ok(sh.burstiness > sa.burstiness)
+assert.ok(tellsIn('Furthermore, we delve into the tapestry of ideas.').includes('starts with a stock transition'))
+
+const paras = [{ text: 'Intro', heading: true }, { text: 'a '.repeat(30) }, { text: 'b '.repeat(40) }, { text: 'c '.repeat(700) }]
+const segs = segment(paras)
+assert.deepEqual(segs[0].paras, [1, 2]) // short paragraphs merged
+assert.ok(segs.slice(1).every((s) => s.paras[0] === 3) && segs.length >= 3) // long one split
+assert.ok(isProtected({ text: 'Chapter 1', heading: true }) && !isProtected({ text: 'This sentence has well over eight words in it for sure.' }))
+
+assert.deepEqual(wordDiff('the cat sat', 'the dog sat'), [['=', 'the '], ['-', 'cat'], ['+', 'dog'], ['=', ' sat']])
+assert.deepEqual(lostFacts('Sales rose 42% in 2023 [3].', 'Sales rose sharply in 2023 [3].'), ['42%'])
+
+const base = 'The quick brown fox jumps over the lazy dog while the farmer watches from the old wooden porch at dawn every single day.'
+const sim = similarity(base, `Something else entirely. ${base} And more text here.`)
+assert.ok(sim.coverageA > 0.9 && sim.passages.length === 1)
+assert.ok(similarity(base, ai).jaccard === 0)
+console.log('ok aitext', { aiStyle: sa.style, humanStyle: sh.style })
+import { styleMatch } from '../src/lib/aitext.js'
+const human2 = 'Got home late. The cat had knocked over the plant again, dirt everywhere, and I just stood there for a second. Then I laughed, because what else do you do? Cleaned it up, made tea, went to bed.'
+assert.ok(styleMatch(human, human2) > styleMatch(ai, human2), `match human ${styleMatch(human, human2)} vs ai ${styleMatch(ai, human2)}`)
+assert.equal(styleMatch(human, human), 100)
+console.log('ok styleMatch', styleMatch(human, human2), styleMatch(ai, human2))

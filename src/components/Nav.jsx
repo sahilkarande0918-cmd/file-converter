@@ -24,6 +24,7 @@ export default function Nav() {
   const [open, setOpen] = useState(false)
   const links = [
     ['Get Started', toTools('all')],
+    ['AI Detector', () => go('/ai-checker')],
     ['Convert', () => go('/tool/converter')],
     ['Compress', () => go('/tool/compress')],
     ['PDF Tools', toTools('pdf')],

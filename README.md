@@ -6,7 +6,7 @@ Convert, compress and edit any file: PDF, Word, PowerPoint, Excel, images, video
 Everything runs **in the browser** (WebAssembly), so files are never uploaded and there is no
 server-side size cap. Works on iPhone, Android, iPad and every desktop browser.
 
-## Tools (45)
+## Tools (46)
 
 | Area | Tools |
 | --- | --- |
@@ -27,6 +27,22 @@ server-side size cap. Works on iPhone, Android, iPad and every desktop browser.
 - **Send to Device** — QR code / 8-letter code; files stream device-to-device over encrypted WebRTC
   (PeerJS's free broker only introduces the devices).
 - **Remove Background** — ormbg (Apache-2.0) or MODNet via transformers.js, WebGPU with automatic CPU fallback.
+
+## AI Detector & Humanizer (`/ai-checker`)
+
+- **Detection on-device:** TMR RoBERTa (MIT; RAID AUROC 99.3% incl. paraphrase attacks) scores each
+  passage; a stylometry engine (sentence rhythm, AI-phrase density, transitions, contractions) explains *why*.
+  Optional second opinion: Mozilla Fakespot RoBERTa (Apache-2.0). Reads PDF, DOCX, PPTX, HTML, TXT/MD, images (OCR).
+- **Humanize:** only flagged paragraphs go to `/api/humanize` (Vercel function → Groq free API, `GROQ_API_KEY`);
+  headings, lists, short lines, numbers, dates and citations are preserved, rewrites that drop a fact are rejected,
+  then the text is re-scored (up to 3 rounds). DOCX is written back into the original file (styles, tables, images kept).
+- **Extras:** sentence heatmap with reasons, per-paragraph and rhythm charts, before/after across three engines,
+  word-level diff, "Is this my writing?" style match, downloadable report, cross-document similarity (plagiarism).
+- **Measured limits:** humanizing drops standard detectors a lot (Fakespot 100→5–63%) but the robust detector stays
+  ~98–99%, as Turnitin-class tools likely would; formal reference writing can be over-flagged (a 2021 Wikipedia
+  article scored 94%). The UI says so instead of promising "undetectable".
+
+Local dev: put `GROQ_API_KEY=...` in `.env.local`; `npm run dev` serves `/api` too.
 
 ## How it works
 

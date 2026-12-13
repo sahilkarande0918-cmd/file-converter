@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { usePath, Link } from './router.jsx'
 import { toolById, TOOLS } from './tools/registry.js'
 import { observeReveals, scrollToTarget } from './smooth.js'
@@ -7,6 +7,7 @@ import Home from './components/Home.jsx'
 import Workspace from './components/Workspace.jsx'
 import Badge from './components/Badge.jsx'
 import { SendPage, ReceivePage } from './components/Transfer.jsx'
+const AiChecker = lazy(() => import('./components/AiChecker.jsx'))
 
 function ToolPage({ tool }) {
   const related = TOOLS.filter((t) => t.cat === tool.cat && t.id !== tool.id).slice(0, 4)
@@ -34,10 +35,10 @@ export default function App() {
   const id = path.match(/^\/tool\/([\w-]+)/)?.[1]
   const tool = id && toolById(id)
   const recvCode = path.match(/^\/r\/([\w-]+)/)?.[1]
-  const page = path === '/send' ? <SendPage /> : path === '/receive' || recvCode ? <ReceivePage key={recvCode || 'manual'} code={recvCode} /> : null
+  const page = path === '/ai-checker' ? <Suspense fallback={<p className="hint center">Loading…</p>}><AiChecker /></Suspense> : path === '/send' ? <SendPage /> : path === '/receive' || recvCode ? <ReceivePage key={recvCode || 'manual'} code={recvCode} /> : null
 
   useEffect(() => {
-    document.title = tool ? `${tool.name} — File-Converter` : page ? 'Send & receive — File-Converter' : 'File-Converter — Convert any file, free'
+    document.title = tool ? `${tool.name} — File-Converter` : path === '/ai-checker' ? 'AI Detector & Humanizer — File-Converter' : page ? 'Send & receive — File-Converter' : 'File-Converter — Convert any file, free'
     scrollToTarget(0, true)
     requestAnimationFrame(observeReveals)
   }, [path])

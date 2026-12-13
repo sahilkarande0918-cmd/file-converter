@@ -42,6 +42,10 @@ const IMG_ACCEPT = 'image/*,.heic,.heif,.avif,.webp,.bmp,.tif,.tiff,.ico,.svg'
 
 export const TOOLS = [
   {
+    id: 'ai-checker', href: '/ai-checker', name: 'AI Detector & Humanizer', badge: 'AI', color: '#a855f7', cat: 'edit', cats: ['convert'],
+    desc: 'See how AI-written a document looks, sentence by sentence — then humanize it and watch the score drop.',
+  },
+  {
     id: 'send', href: '/send', name: 'Send to Device', badge: 'QR', color: '#2f7cf6', cat: 'convert',
     desc: 'Scan a QR code to beam files straight to your phone or laptop — no upload, no limit.',
   },
