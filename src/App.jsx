@@ -55,7 +55,7 @@ export default function App() {
       ) : <Home nav={<Nav />} />}
       <footer className="foot">
         <span>© {new Date().getFullYear()} File-Converter</span>
-        <span>Files are processed locally in your browser and never uploaded.</span>
+        <span>Files are processed in your browser and never uploaded. Only the AI humanizer sends text to an AI service to rewrite it.</span>
       </footer>
     </div>
   )
