@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import ConvertAnimation from './ConvertAnimation.jsx'
 import { Gauge, ParagraphBars, Rhythm, scoreColor } from './Charts.jsx'
 import { download, ext, fmtSize } from '../lib/util.js'
-import { wordDiff, styleMatch, similarity, wordCount, stylometry } from '../lib/aitext.js'
+import { wordDiff, styleMatch, similarity, wordCount, stylometry, lostFacts } from '../lib/aitext.js'
 
 const ACCEPT = '.pdf,.docx,.pptx,.txt,.md,.html,.htm,.rtf,image/*'
 const TONES = [['natural', 'Natural'], ['academic', 'Academic'], ['professional', 'Professional'], ['casual', 'Casual']]
@@ -103,11 +103,13 @@ function Detector() {
   const [focus, setFocus] = useState(null)
   const [own, setOwn] = useState('')
   const [second, setSecond] = useState({}) // { before, after } from the standard detector
+  const [edits, setEdits] = useState({}) // paragraph index -> your own edited text (edit mode)
+  const [onlyFlagged, setOnlyFlagged] = useState(true)
   const input = useRef()
   const R = useRunner()
 
   async function analyzeDoc(getDoc, from) {
-    setErr(''); setA(null); setH(null); setSecond({})
+    setErr(''); setA(null); setH(null); setSecond({}); setEdits({})
     R.start(from, 'AI %')
     try {
       const L = await lib()
@@ -124,9 +126,11 @@ function Detector() {
     R.start('AI', 'Human')
     try {
       const L = await lib()
-      const res = await L.humanize(doc, a, { tone, rounds: 3, target: 10 }, R.progress)
-      setH(res); setView('changes')
-      setSecond((s) => ({ before: s.before })) // stale "after" — the effect below re-checks it
+      const src = h ? withTexts(h.texts) : doc
+      const res = await L.humanize(src, h ? h.after : a, { tone, rounds: 2 }, R.progress)
+      const merged = finish(res.texts, res.after, { log: [...(h?.log || []), ...res.log.slice(h ? 1 : 0)], skipped: res.skipped })
+      setH(merged); setView('changes'); setEdits({})
+      setSecond({ before: second.before ?? res.second.before, after: res.second.after })
       setTimeout(() => document.getElementById('humanized')?.scrollIntoView({ behavior: 'smooth' }), 100)
     } catch (e) { console.error(e); setErr(e.message) } finally { R.stop() }
   }
@@ -146,8 +150,26 @@ function Detector() {
     for (const f of await L.exportDocument(doc, texts)) { download(f.blob, f.name); break }
   }
 
-  // Once the user has run the second detector, keep its "after" score in step with each humanize run.
-  useEffect(() => { if (h && second.before != null && second.after == null && !R.run) runSecond(h) }, [h, second])
+  const withTexts = (texts) => ({ ...doc, paragraphs: doc.paragraphs.map((p, i) => ({ ...p, text: texts[i] })) })
+  const finish = (texts, after, extra) => ({
+    ...extra, texts, after,
+    changes: doc.paragraphs.map((p, i) => ({ i, before: p.text, after: texts[i], changed: p.text !== texts[i], lost: lostFacts(p.text, texts[i]) })),
+  })
+
+  // Edit mode: your own edits are what lower the robust detector — re-score after editing.
+  async function recheck() {
+    setErr('')
+    R.start('Edit', 'AI %')
+    try {
+      const L = await lib()
+      const texts = h.texts.map((t, i) => (edits[i] != null && edits[i].trim() ? edits[i].trim() : t))
+      const after = await L.analyze(withTexts(texts), R.progress, [0.1, 0.8])
+      const secondAfter = second.before != null ? await L.secondOpinion(withTexts(texts).paragraphs, (p, l) => R.progress(0.8 + p * 0.2, l)) : second.after
+      setH(finish(texts, after, { log: [...h.log, { round: 'Your edits', score: after.score }], skipped: h.skipped }))
+      setSecond((s) => ({ ...s, after: secondAfter }))
+      setEdits({})
+    } catch (e) { setErr(e.message) } finally { R.stop() }
+  }
 
   const finalText = h ? doc.paragraphs.map((p, i) => h.texts[i]).join('\n\n') : ''
   const match = useMemo(() => (own.trim() && doc && wordCount(own) > 40 ? styleMatch(own, (h ? h.texts : doc.paragraphs.map((p) => p.text)).join('\n\n')) : null), [own, doc, h])
@@ -232,7 +254,7 @@ function Detector() {
                 <div className="ba-arrow">→<b>{a.score > h.after.score ? `−${a.score - h.after.score} pts` : 'no change'}</b></div>
                 <Gauge value={h.after.score} label="After" size={140} />
               </div>
-              <div className="rounds">{h.log.map((r) => <span key={r.round}>{r.round ? `Round ${r.round}` : 'Original'} <b style={{ color: scoreColor(r.score) }}>{r.score}%</b></span>)}</div>
+              <div className="rounds">{h.log.map((r, k) => <span key={k}>{typeof r.round === 'string' ? r.round : r.round ? `Round ${k}` : 'Original'} <b style={{ color: scoreColor(r.score) }}>{r.score}%</b></span>)}</div>
               <table className="ba-table">
                 <thead><tr><th>Engine</th><th>Before</th><th>After</th></tr></thead>
                 <tbody>
@@ -243,10 +265,13 @@ function Detector() {
                 </tbody>
               </table>
               {h.after.score >= 50 && (
-                <p className="risk">ⓘ The robust detector still recognises this as AI-written. It was trained against exactly this kind of rewriting, and so are Turnitin-class tools. Standard detectors usually drop a lot. To pass strict checks, add your own ideas, examples and edits — that also makes the writing genuinely yours.</p>
+                <p className="risk">ⓘ The robust detector still recognises this as AI-written. It was trained against exactly this kind of rewriting, and so are Turnitin-class tools. Standard detectors usually drop a lot. To pass strict checks, add your own ideas, examples and edits — that also makes the writing genuinely yours. <button className="btn-text" onClick={() => setView('edit')}>Open edit mode →</button></p>
               )}
               <ParagraphBars before={a.paraScore} after={h.after.paraScore} />
               <p className="hint">{h.changes.filter((c) => c.changed).length} of {h.changes.length} paragraphs rewritten · structure kept: {doc.paragraphs.length} paragraphs in, {h.texts.length} out.</p>
+              {h.skipped > 0 && (
+                <p className="risk">⚠ {h.skipped} flagged paragraph{h.skipped > 1 ? 's' : ''} couldn't be rewritten because the free AI quota was used up. Press “Humanize again” in a few minutes to continue from here.</p>
+              )}
               {h.changes.some((c) => c.lost.length) && (
                 <p className="risk">⚠ Check these facts — they changed in a rewrite: {h.changes.flatMap((c) => c.lost.map((f) => `“${f}” (¶${c.i + 1})`)).join(', ')}</p>
               )}
@@ -255,6 +280,7 @@ function Detector() {
                   <button className={view === 'changes' ? 'on' : ''} onClick={() => setView('changes')}>What changed</button>
                   <button className={view === 'final' ? 'on' : ''} onClick={() => setView('final')}>Final text</button>
                   <button className={view === 'heat' ? 'on' : ''} onClick={() => setView('heat')}>New heatmap</button>
+                  <button className={view === 'edit' ? 'on' : ''} onClick={() => setView('edit')}>✏️ Edit & re-check</button>
                 </div>
               </div>
               {view === 'changes' && (
@@ -268,6 +294,28 @@ function Detector() {
               )}
               {view === 'final' && <div className="final">{h.texts.map((t, i) => doc.paragraphs[i].heading ? <h4 key={i}>{t}</h4> : <p key={i}>{t}</p>)}</div>}
               {view === 'heat' && <Heatmap analysis={h.after} texts={h.texts} />}
+              {view === 'edit' && (
+                <div className="edit-mode">
+                  <p className="hint">AI rewriting can't fool a robust detector, but <b>your own edits can</b>. Rework the red paragraphs in your words — add a detail, an example, your opinion — then re-check. The score updates in seconds.</p>
+                  <label className="opt check"><input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} /> <span>Show only paragraphs still flagged (50%+)</span></label>
+                  <div className="edit-list">
+                    {doc.paragraphs.map((p, i) => {
+                      const sc = h.after.paraScore[i]
+                      if (p.heading || sc == null || (onlyFlagged && sc < 0.5)) return null
+                      return (
+                        <div key={i} className="edit-p" style={{ '--c': scoreColor(sc * 100) }}>
+                          <span className="heat-score">¶{i + 1} · {pct(sc)}</span>
+                          <textarea rows={Math.min(10, Math.max(3, Math.ceil(h.texts[i].length / 90)))} value={edits[i] ?? h.texts[i]} onChange={(e) => setEdits((d) => ({ ...d, [i]: e.target.value }))} />
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div className="row">
+                    <span className="hint">{Object.keys(edits).length} paragraph{Object.keys(edits).length === 1 ? '' : 's'} edited</span>
+                    <button className="btn-dark" disabled={!Object.keys(edits).length} onClick={recheck}>Re-check my edits →</button>
+                  </div>
+                </div>
+              )}
               <div className="row">
                 <button className="btn-dark" onClick={() => exportFiles(h.texts)}>Download {doc.kind === 'docx' ? 'Word file (same formatting)' : doc.kind === 'md' ? '.md' : 'Word file'}</button>
                 <button className="btn-ghost" onClick={() => navigator.clipboard?.writeText(finalText)}>Copy text</button>

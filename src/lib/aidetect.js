@@ -31,18 +31,33 @@ async function fromPdf(file) {
   const { rowText } = await import('./office.js')
   const js = await openJs(file)
   const paragraphs = []
+  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0 }
+  const endsSentence = (t) => /[.!?:;”"')\]]$/.test(t)
+  let cur = null
   for (let i = 0; i < js.numPages; i++) {
-    const { rows } = await pageLines(js, i)
-    let cur = null, prev = null
+    const rows = (await pageLines(js, i)).rows.map((r) => ({ ...r, t: rowText(r), left: r.items[0].x, right: r.items.at(-1).x + r.items.at(-1).w })).filter((r) => r.t)
+    if (!rows.length) continue
+    // Page geometry: normal line spacing, body font size, usual left margin and full line width.
+    const lineGap = median(rows.slice(1).map((r, k) => r.top - rows[k].top).filter((g) => g > 0)) || 14
+    const body = median(rows.map((r) => r.size)) || 11
+    const leftMargin = median(rows.map((r) => r.left))
+    const fullRight = [...rows.map((r) => r.right)].sort((x, y) => x - y)[Math.floor(rows.length * 0.9)]
+    let prev = null
     for (const r of rows) {
-      const t = rowText(r)
-      if (!t) continue
-      const gap = prev ? r.top - prev.top : 0
-      const heading = r.items.every((it) => it.bold) && wordCount(t) < 14 || (prev && r.size > prev.size * 1.25 && wordCount(t) < 14)
-      if (!cur || heading || cur.heading || gap > r.size * 1.9 || Math.abs(r.size - prev.size) > 1.5) {
-        cur = { text: t, heading: !!heading }
-        paragraphs.push(cur)
-      } else cur.text = cur.text.endsWith('-') ? cur.text.slice(0, -1) + t : `${cur.text} ${t}`
+      const words = wordCount(r.t)
+      const heading = words < 14 && !endsSentence(r.t) && (r.items.every((it) => it.bold) || r.size > body * 1.18)
+      let newPara
+      if (!prev) {
+        // first line on the page: continue the previous page's paragraph if it stopped mid-sentence
+        newPara = !cur || cur.heading || heading || endsSentence(cur.text) || !/^[a-z(“"]/.test(r.t)
+      } else {
+        const gap = r.top - prev.top
+        const prevShort = prev.right < fullRight - body * 3
+        const indented = r.left > leftMargin + body * 1.2
+        newPara = heading || cur.heading || gap > lineGap * 1.45 || (endsSentence(prev.t) && (prevShort || indented))
+      }
+      if (newPara) paragraphs.push((cur = { text: r.t, heading }))
+      else cur.text = cur.text.endsWith('-') && /^[a-z]/.test(r.t) ? cur.text.slice(0, -1) + r.t : `${cur.text} ${r.t}`
       prev = r
     }
   }
@@ -141,14 +156,21 @@ async function classifier(which, progress) {
   return loaded[which]
 }
 
+// Scores are cached per (detector, passage), so re-checking a long document only scores what changed.
+// ponytail: unbounded in-memory cache; fine per page session, add LRU if memory becomes an issue.
+const memo = new Map()
 export async function aiProbability(texts, progress, from = 0.35, to = 1, which = 'tmr') {
   const run = await classifier(which, progress)
   const out = []
   for (const [i, t] of texts.entries()) {
-    progress?.(from + ((to - from) * i) / texts.length, `Analyzing passage ${i + 1} of ${texts.length}…`)
-    const res = await run(t, { top_k: null })
-    const list = Array.isArray(res[0]) ? res[0] : res
-    out.push(list.find((r) => /^ai$/i.test(r.label))?.score ?? 0)
+    const key = `${which}\u0000${t}`
+    if (!memo.has(key)) {
+      progress?.(from + ((to - from) * i) / texts.length, `Analyzing passage ${i + 1} of ${texts.length}…`)
+      const res = await run(t, { top_k: null })
+      const list = Array.isArray(res[0]) ? res[0] : res
+      memo.set(key, list.find((r) => /^ai$/i.test(r.label))?.score ?? 0)
+    }
+    out.push(memo.get(key))
   }
   return out
 }
@@ -206,7 +228,7 @@ export async function analyze(doc, progress, range = [0.35, 1]) {
 
 // ---------- humanize: detect → rewrite flagged paragraphs → re-detect, keep the best version ----------
 async function rewrite(texts, opts, onWait) {
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const r = await fetch('/api/humanize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paragraphs: texts, ...opts }) })
     const data = await r.json().catch(() => ({}))
     if (r.ok) return data.paragraphs
@@ -232,49 +254,69 @@ const batchesOf = (idx, texts, maxWords = 450) => {
   return out.filter((b) => b.length)
 }
 
-export async function humanize(doc, before, { tone = 'natural', rounds = 3, target = 15 }, progress) {
-  let texts = doc.paragraphs.map((p) => p.text)
-  let scores = [...before.paraScore]
-  const original = [...texts]
-  const log = [{ round: 0, score: before.score }]
+// How "AI" one passage looks to both detectors plus style signals (lower = more human).
+async function blend(text) {
+  const [t] = await aiProbability([text], null, 0, 0, 'tmr')
+  const [f] = await aiProbability([text], null, 0, 0, 'fakespot')
+  return 0.45 * t + 0.4 * f + 0.15 * (stylometry(text).style / 100)
+}
+
+const withTexts = (doc, texts) => ({ ...doc, paragraphs: doc.paragraphs.map((p, i) => ({ ...p, text: texts[i] })) })
+
+export async function humanize(doc, before, { tone = 'natural', rounds = 2 }, progress) {
+  const original = doc.paragraphs.map((p) => p.text)
+  let texts = [...original]
   let current = before
+  const log = [{ round: 0, score: before.score }]
+  const failed = new Set()
+  // The second (standard) detector helps pick the most human rewrite and reports its own before/after.
+  progress(0.01, 'Loading the second detector…')
+  const secondBefore = await secondOpinion(doc.paragraphs, (p, l) => progress(p * 0.08, l))
+
   for (let round = 1; round <= rounds; round++) {
-    const threshold = round === 1 ? 0.2 : 0.35
-    const todo = doc.paragraphs.map((p, i) => i).filter((i) => !isProtected(doc.paragraphs[i]) && (scores[i] ?? 0) > threshold)
-    if (!todo.length || current.score <= target) break
-    const batches = batchesOf(todo, texts)
-    const next = [...texts]
+    const todo = doc.paragraphs.map((p, i) => i).filter((i) => !isProtected(doc.paragraphs[i]) && (current.paraScore[i] ?? 0) > (round === 1 ? 0.2 : 0.35))
+    if (!todo.length) break
+    // More candidates per paragraph on shorter documents; fewer on huge ones to respect free-tier limits.
+    const variants = todo.length > 400 ? 1 : todo.length > 120 ? 2 : 3
+    const batches = batchesOf(todo, texts, variants > 1 ? 300 : 450)
+    const base0 = 0.1 + ((round - 1) / rounds) * 0.82, span = 0.82 / rounds
+    let improved = 0, quotaFails = 0
     for (const [b, idx] of batches.entries()) {
-      const span = 0.75 / rounds
-      const base0 = ((round - 1) / rounds) * 0.75
-      progress(base0 + (span * b) / batches.length, `Round ${round}: rewriting ${idx.length} paragraph${idx.length > 1 ? 's' : ''} (${b + 1}/${batches.length})…`)
+      if (quotaFails >= 2) { idx.forEach((i) => failed.add(i)); continue } // free quota used up: don't wait on every batch
+      progress(base0 + (span * b) / batches.length, `Round ${round}: rewriting ${todo.length} flagged paragraph${todo.length > 1 ? 's' : ''} · batch ${b + 1}/${batches.length}`)
       let out
       try {
-        out = await rewrite(idx.map((i) => texts[i]), { tone, strength: round === 1 ? 'normal' : 'strong' },
-          (s) => progress(null, `Free API rate limit — continuing in ${s}s…`))
+        out = await rewrite(idx.map((i) => texts[i]), { tone, strength: round === 1 ? 'normal' : 'strong', variants },
+          (s) => progress(null, `All free AI models are busy — resuming in ${s}s…`))
       } catch (e) {
-        if (round === 1 && b === 0) throw e // nothing done yet: surface the error
-        console.warn('Rewrite batch failed, keeping earlier text:', e.message)
+        if (!improved && round === 1 && b === 0 && !/busy|rate/i.test(e.message)) throw e // misconfigured: surface it
+        idx.forEach((i) => failed.add(i))
+        if (/busy|rate/i.test(e.message)) quotaFails++
         continue
       }
-      idx.forEach((i, k) => {
-        const t = out?.[k]?.trim()
-        const ratio = t ? wordCount(t) / wordCount(texts[i]) : 0
-        // never accept a rewrite that drops a number, date or citation from the original
-        if (t && ratio > 0.55 && ratio < 1.7 && !lostFacts(original[i], t).length) next[i] = t
-      })
+      quotaFails = 0
+      for (const [k, i] of idx.entries()) {
+        const cands = [out?.[k]].flat().map((t) => t?.trim()).filter((t) => {
+          if (!t) return false
+          const ratio = wordCount(t) / wordCount(original[i])
+          return ratio > 0.55 && ratio < 1.7 && !lostFacts(original[i], t).length // never lose a fact
+        })
+        if (!cands.length) continue
+        progress(null, `Round ${round}: picking the most human version · batch ${b + 1}/${batches.length}`)
+        let best = texts[i], bestScore = await blend(texts[i])
+        for (const c of cands) { const s = await blend(c); if (s < bestScore - 0.01) { best = c; bestScore = s } }
+        if (best !== texts[i]) { texts[i] = best; improved++; failed.delete(i) }
+      }
     }
-    progress(((round - 0.2) / rounds) * 0.75, `Round ${round}: re-checking AI score…`)
-    const trial = await analyze({ ...doc, paragraphs: doc.paragraphs.map((p, i) => ({ ...p, text: next[i] })) }, null)
-    // keep per paragraph whichever version scored lower (never make a paragraph worse)
-    texts = texts.map((t, i) => (trial.paraScore[i] != null && trial.paraScore[i] <= (scores[i] ?? 1) + 0.02 ? next[i] : t))
-    current = await analyze({ ...doc, paragraphs: doc.paragraphs.map((p, i) => ({ ...p, text: texts[i] })) }, null)
-    scores = current.paraScore
+    progress(base0 + span * 0.97, `Round ${round}: re-checking the whole document…`)
+    current = await analyze(withTexts(doc, texts), null)
     log.push({ round, score: current.score })
+    if (!improved) break
   }
-  progress(0.97, 'Preparing your humanized document…')
+  progress(0.95, 'Final check with the second detector…')
+  const secondAfter = await secondOpinion(withTexts(doc, texts).paragraphs, null)
   const changes = original.map((t, i) => ({ i, before: t, after: texts[i], changed: t !== texts[i], lost: lostFacts(t, texts[i]) }))
-  return { texts, after: current, log, changes }
+  return { texts, after: current, log, changes, second: { before: secondBefore, after: secondAfter }, skipped: [...failed].filter((i) => texts[i] === original[i]).length }
 }
 
 // ---------- export in the original format where possible ----------

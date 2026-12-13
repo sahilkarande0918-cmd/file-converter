@@ -13,7 +13,7 @@ assert.ok(sa.aiPhrases >= 8)
 assert.ok(sh.burstiness > sa.burstiness)
 assert.ok(tellsIn('Furthermore, we delve into the tapestry of ideas.').includes('starts with a stock transition'))
 
-const paras = [{ text: 'Intro', heading: true }, { text: 'a '.repeat(30) }, { text: 'b '.repeat(40) }, { text: 'c '.repeat(700) }]
+const paras = [{ text: 'Intro', heading: true }, { text: 'a '.repeat(12) }, { text: 'b '.repeat(20) }, { text: 'c '.repeat(700) }]
 const segs = segment(paras)
 assert.deepEqual(segs[0].paras, [1, 2]) // short paragraphs merged
 assert.ok(segs.slice(1).every((s) => s.paras[0] === 3) && segs.length >= 3) // long one split
@@ -26,9 +26,14 @@ const base = 'The quick brown fox jumps over the lazy dog while the farmer watch
 const sim = similarity(base, `Something else entirely. ${base} And more text here.`)
 assert.ok(sim.coverageA > 0.9 && sim.passages.length === 1)
 assert.ok(similarity(base, ai).jaccard === 0)
+assert.deepEqual(lostFacts('Adoption rose 27% in 2024.', 'Adoption rose 27 percent in 2024.'), [])
+assert.deepEqual(lostFacts('Adoption rose 27% in 2024.', 'Adoption rose 27 % last year.'), ['2024'])
 console.log('ok aitext', { aiStyle: sa.style, humanStyle: sh.style })
 import { styleMatch } from '../src/lib/aitext.js'
 const human2 = 'Got home late. The cat had knocked over the plant again, dirt everywhere, and I just stood there for a second. Then I laughed, because what else do you do? Cleaned it up, made tea, went to bed.'
 assert.ok(styleMatch(human, human2) > styleMatch(ai, human2), `match human ${styleMatch(human, human2)} vs ai ${styleMatch(ai, human2)}`)
 assert.equal(styleMatch(human, human), 100)
 console.log('ok styleMatch', styleMatch(human, human2), styleMatch(ai, human2))
+// a 30+ word paragraph is scored on its own, so editing it shows its own score
+assert.equal(segment([{ text: 'x '.repeat(47) }, { text: 'y '.repeat(80) }]).length, 2)
+console.log('ok segment granularity')

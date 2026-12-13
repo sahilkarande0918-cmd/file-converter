@@ -31,9 +31,9 @@ export function isProtected(p) {
   return p.heading || wordCount(t) < 8 || /^(references|bibliography|works cited)\b/i.test(t) || /^\s*(\[\d+\]|https?:\/\/)/.test(t)
 }
 
-// Group paragraphs into ~60–320-word segments for the classifier, never splitting a paragraph
+// Group paragraphs into ~30–320-word segments for the classifier, never splitting a paragraph
 // across segments (so per-paragraph results stay meaningful).
-export function segment(paragraphs, min = 60, max = 320) {
+export function segment(paragraphs, min = 30, max = 320) {
   const segs = []
   let cur = null
   paragraphs.forEach((p, i) => {
@@ -155,7 +155,9 @@ export function factsOf(text) {
   const cites = text.match(/\[[^\]]{1,30}\]|\([A-Z][^()]{1,40}\d{4}\)/g) || []
   return [...new Set([...nums, ...cites])]
 }
-export const lostFacts = (before, after) => factsOf(before).filter((f) => !after.includes(f))
+// "27 percent", "27 per cent" and "27 %" all keep the fact "27%".
+const normFacts = (t) => t.replace(/(\d+(?:[.,]\d+)*)\s*(?:%|percent\b|per cent\b|pct\b)/gi, '$1%')
+export const lostFacts = (before, after) => { const a = normFacts(after); return factsOf(before).filter((f) => !a.includes(f)) }
 
 // ---------- cross-document similarity (plagiarism between uploaded files) ----------
 function shingles(text, k = 7) {

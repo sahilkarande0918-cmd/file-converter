@@ -44,7 +44,7 @@ function paginate(c, ratio = 1.4142) {
 export function rowText(row) {
   let s = '', end = null
   for (const it of row.items) {
-    if (end !== null && it.x - end > it.size * 0.25 && !s.endsWith(' ') && !it.str.startsWith(' ')) s += ' '
+    if (end !== null && it.x - end > it.size * 0.1 && !s.endsWith(' ') && !it.str.startsWith(' ')) s += ' ' // a space is ~0.25em; 0.1em tolerates tight fonts
     s += it.str
     end = it.x + it.w
   }
@@ -57,7 +57,7 @@ export function rowCells(row) {
   let cur = null, end = null
   for (const it of row.items) {
     if (cur === null || it.x - end > it.size * 1.2) cells.push((cur = { s: it.str }))
-    else cur.s += (it.x - end > it.size * 0.25 ? ' ' : '') + it.str
+    else cur.s += (it.x - end > it.size * 0.1 ? ' ' : '') + it.str
     end = it.x + it.w
   }
   return cells.map(({ s }) => {
