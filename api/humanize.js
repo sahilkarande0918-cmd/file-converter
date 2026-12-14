@@ -1,6 +1,6 @@
 // POST /api/humanize  { paragraphs: string[], tone, strength, variants } -> { paragraphs: (string | string[])[], model }
 // Rewrites paragraphs to read naturally human while keeping meaning, facts and structure.
-// Uses Groq's free API; the key lives only in the GROQ_API_KEY environment variable.
+// Uses Groq's free API; keys live only in GROQ_API_KEY / GROQ_API_KEY_2 (optional fallback) env vars.
 // With variants > 1 each item is an array of alternative rewrites; the browser keeps the one its
 // on-device detectors rate most human.
 
@@ -68,8 +68,9 @@ const valid = (out, n, variants) =>
   out.every((p) => (variants > 1 ? Array.isArray(p) && p.length && p.every((v) => typeof v === 'string' && v.trim()) : typeof p === 'string' && p.trim()))
 
 export async function POST(request) {
-  const key = process.env.GROQ_API_KEY
-  if (!key) return json({ error: 'not_configured', message: 'The humanizer is not set up yet: add a GROQ_API_KEY environment variable in Vercel.' }, 503)
+  // Each key has its own free quota: every model is tried with every key before moving on.
+  const keys = [process.env.GROQ_API_KEY, process.env.GROQ_API_KEY_2].filter(Boolean)
+  if (!keys.length) return json({ error: 'not_configured', message: 'The humanizer is not set up yet: add a GROQ_API_KEY environment variable in Vercel.' }, 503)
 
   let input
   try { input = await request.json() } catch { return json({ message: 'Invalid JSON body.' }, 400) }
@@ -80,10 +81,10 @@ export async function POST(request) {
 
   const errors = []
   let retryAfter = 0
-  for (const model of MODELS) {
+  for (const model of MODELS) for (const [k, key] of keys.entries()) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await callGroq(model, paragraphs, tone, strength, variants, key)
-      if (r.status === 429) { retryAfter = Math.max(retryAfter, +(r.headers.get('retry-after') || 10)); errors.push(`${model}: rate limited`); break }
+      if (r.status === 429) { retryAfter = Math.max(retryAfter, +(r.headers.get('retry-after') || 10)); errors.push(`${model} (key ${k + 1}): rate limited`); break }
       if (!r.ok) { errors.push(`${model}: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`); break }
       const data = await r.json()
       try {
