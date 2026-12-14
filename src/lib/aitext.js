@@ -238,3 +238,20 @@ export function joinLines(paragraphs, sameContainer = () => true) {
   })
   return out
 }
+
+// ---------- qualifying prose (like Turnitin, only real prose sentences are scored) ----------
+// Contents pages (dot leaders), figure/diagram label soup and table rows say nothing about authorship
+// and inflate AI scores, so they are excluded from scoring.
+export function isProse(text) {
+  const t = text.trim()
+  const n = wordCount(t)
+  if (n < 12) return false
+  if (/(\.\s?){4,}/.test(t)) return false // ".........  12" contents lines
+  const terminators = (t.match(/[.!?](\s|$)/g) || []).length
+  if (n >= 20 && terminators === 0) return false // labels strung together, no sentences
+  const caps = (t.match(/\b[A-Z][a-z]+\b/g) || []).length
+  if (n >= 20 && caps / n > 0.45 && terminators <= 1) return false // "Create Drawing View Reports Project Manager …"
+  const digits = (t.match(/\d+(\.\d+)?/g) || []).length
+  if (digits / n > 0.35) return false // table rows / numeric data
+  return true
+}

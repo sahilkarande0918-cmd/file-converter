@@ -201,7 +201,7 @@ function Detector() {
             <Gauge value={a.score} label={a.verdict} />
             <div className="ai-summary">
               <h2>{a.verdict}</h2>
-              <p className="hint">{doc.name} · {a.words} words · confidence <b>{a.confidence}</b></p>
+              <p className="hint">{doc.name} · {a.words} words of prose scored · confidence <b>{a.confidence}</b>{a.excluded > 0 && <> · {a.excluded} contents/label/table blocks not scored</>}</p>
               <div className="engines">
                 <div><span>Robust detector <small>RoBERTa trained against paraphrasing · like Turnitin</small></span><b style={{ color: scoreColor(a.classifier) }}>{a.classifier}%</b></div>
                 <div><span>Style signals <small>rhythm · vocabulary · transitions</small></span><b style={{ color: scoreColor(a.styleScore) }}>{a.styleScore}%</b></div>

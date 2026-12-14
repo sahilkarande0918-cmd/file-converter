@@ -1,5 +1,5 @@
 import { base, blobOf, ext } from './util.js'
-import { segment, sentences, stylometry, tellsIn, wordCount, isProtected, lostFacts, joinLines } from './aitext.js'
+import { segment, sentences, stylometry, tellsIn, wordCount, isProtected, lostFacts, joinLines, isProse } from './aitext.js'
 
 // ---------- text extraction (structure-aware: paragraphs + headings) ----------
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -194,8 +194,11 @@ export async function secondOpinion(paragraphs, progress) {
 // ---------- full analysis ----------
 export async function analyze(doc, progress, range = [0.35, 1]) {
   const paras = doc.paragraphs
-  const segs = segment(paras)
-  if (!segs.length) throw new Error('Not enough prose to analyze (headings only).')
+  // Only qualifying prose is scored (contents pages, diagram labels and tables are skipped, as Turnitin does).
+  const scorable = paras.map((p) => (p.heading || !isProse(p.text) ? { ...p, heading: true } : p))
+  const excluded = paras.filter((p, i) => !p.heading && scorable[i].heading).length
+  const segs = segment(scorable)
+  if (!segs.length) throw new Error('Not enough prose to analyze — this document is mostly headings, lists or tables.')
   const probs = await aiProbability(segs.map((s) => s.text), progress, ...range)
   const paraScore = paras.map(() => null)
   const acc = paras.map(() => [0, 0])
@@ -203,7 +206,7 @@ export async function analyze(doc, progress, range = [0.35, 1]) {
   acc.forEach(([v, n], i) => { if (n) paraScore[i] = v / n })
   const totalWords = segs.reduce((a, s) => a + wordCount(s.text), 0)
   const classifier = segs.reduce((a, s, k) => a + probs[k] * wordCount(s.text), 0) / totalWords
-  const prose = paras.filter((p) => !p.heading).map((p) => p.text).join('\n\n')
+  const prose = scorable.filter((p) => !p.heading).map((p) => p.text).join('\n\n')
   const style = stylometry(prose)
   // Final score = the classifier (it does the heavy lifting); style is shown as a second opinion.
   const score = Math.round(classifier * 100)
@@ -225,7 +228,7 @@ export async function analyze(doc, progress, range = [0.35, 1]) {
   if (style.lexicalDiversity < 0.45) risks.push('Low vocabulary variety — common in non-native English, which detectors are known to misjudge.')
   const agree = Math.abs(score - style.style) <= 30
   return {
-    score, classifier: score, styleScore: style.style, agree, style, words: totalWords,
+    score, classifier: score, styleScore: style.style, agree, style, words: totalWords, excluded,
     verdict: score >= 70 ? 'Likely AI-generated' : score >= 35 ? 'Mixed — parts look AI-written' : 'Likely human-written',
     confidence: totalWords < 150 ? 'Low' : totalWords < 400 ? 'Medium' : 'High',
     paraScore, detail, risks,
